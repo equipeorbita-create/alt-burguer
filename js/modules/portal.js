@@ -15,7 +15,7 @@ export async function render(el, { perfil }) {
   const uid = perfil.uid, admin = perfil.papel === "admin", operacional = admin || perfil.papel === "gerente", temPonto = !admin;
   const equipe = await carregarEquipe(perfil);
   const nomeDe = (id) => equipe.find((m) => m.uid === id)?.nome || "";
-  let coms = [], manual = [], regs = [], ajustes = [], aba = "inicio", editando = null, tipoCom = "alerta";
+  let coms = [], manual = [], regs = [], ajustes = [], aba = "inicio", editando = null, tipoCom = "alerta", cfgPonto = {};
   const ABAS = [["inicio", "Alertas e notícias"], ["manual", "Manual"], ...(temPonto ? [["ponto", "Ponto"]] : [])];
 
   el.innerHTML = `<div id="raiz">
@@ -125,7 +125,7 @@ export async function render(el, { perfil }) {
         <div class="text-ink/70">${new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", timeZone: "America/Fortaleza" })}</div>
         <div class="num" id="rel" style="font-size:3.4rem;margin:6px 0">${horaFortaleza(agora, true)}</div>
         <p class="font-semibold">${SIT[sit]}${turnoAtual ? ` · desde ${horaFortaleza(turnoAtual.inicio)}` : ""}</p>
-        <div class="grid gap-3 mt-4">${btns}</div></div>
+        <div class="grid gap-3 mt-4">${cfgPonto.permitirCelular === false ? '<p class="font-semibold">O ponto agora é registrado no <b>tablet da entrada</b>. Se esqueceu de bater, use "Esqueci de bater" abaixo.</p>' : btns}</div></div>
       <div class="card mt-5" style="max-width:34rem"><div class="flex items-center gap-3"><h3 class="h2 flex-1">Meus últimos dias</h3><button class="btn-alt" data-act="esqueci">Esqueci de bater</button></div>
         <p class="text-ink/70 text-sm mt-1">Total no mês: <b>${fmtHoras(totalSegundos(doMes))}</b> em ${doMes.filter((t) => !t.incompleto).length} dias</p>
         ${dias.length ? `<table><tr><th>Dia</th><th>Registros</th><th>Total</th></tr>${dias.map((d) => {
@@ -141,6 +141,7 @@ export async function render(el, { perfil }) {
   }
 
   async function bater(tipo) {
+    if (cfgPonto.permitirCelular === false) return toast("O ponto deve ser batido no tablet da entrada.");
     const ult = regs[0];
     if (!proximosTipos(ult, Date.now()).includes(tipo)) return toast("Esse registro não é o próximo da sequência. Atualize a tela.");
     if (ult && Date.now() - ult.ms < 15000) return toast("Você acabou de registrar. Aguarde alguns segundos.");
@@ -197,6 +198,7 @@ export async function render(el, { perfil }) {
     paradas.push(onSnapshot(query(collection(db, "ajustes_ponto"), where("uid", "==", uid)),
       (s) => { ajustes = ver(s); if (aba === "ponto") aPonto(); }, erro));
   }
+  paradas.push(onSnapshot(doc(db, "config", "ponto"), (s) => { cfgPonto = s.exists() ? s.data() : {}; if (aba === "ponto") aPonto(); }, erro));
   const relogio = setInterval(() => { const r = raiz.querySelector("#rel"); if (r) r.textContent = horaFortaleza(Date.now(), true); }, 1000);
   montar();
   return () => { clearInterval(relogio); paradas.forEach((p) => p()); };

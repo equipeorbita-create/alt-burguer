@@ -4,7 +4,8 @@ import { collection, addDoc, serverTimestamp } from "https://www.gstatic.com/fir
 export const PAPEIS = {
   admin: "Sócio / Admin",
   gerente: "Gerente da cozinha",
-  funcionario: "Funcionário"
+  funcionario: "Funcionário",
+  quiosque: "Tablet de ponto"
 };
 
 // Evita que texto digitado vire HTML (segurança)

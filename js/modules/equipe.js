@@ -16,7 +16,7 @@ const ST_AJ = { pendente: ["", "Pendente"], aprovado: ["ok", "Aprovado"], recusa
 export async function render(el, { perfil }) {
   const admin = perfil.papel === "admin", uid = perfil.uid;
   const equipe = await carregarEquipe(perfil);
-  let aba = "hoje", mes = mesAtual(), reg = {}, ajustes = [], fichas = {}, fFunc = "", editando = null, subs = [];
+  let aba = "hoje", mes = mesAtual(), reg = {}, ajustes = [], fichas = {}, fFunc = "", editando = null, subs = [], cfgPonto = {};
 
   el.innerHTML = `<div id="raiz">
     <div id="abas" class="flex flex-wrap gap-3 mb-5"></div><div id="corpo"></div>
@@ -112,6 +112,11 @@ export async function render(el, { perfil }) {
 
   // ---------- Fichas ----------
   function vFichas() {
+    vFichas0();
+    if (admin) corpo.insertAdjacentHTML("afterbegin", `<div class="card mb-4"><div class="flex flex-wrap items-center gap-3"><div class="flex-1"><h3 class="h2">Ponto pelo celular</h3><p class="text-sm text-ink/70">${cfgPonto.permitirCelular === false ? "Bloqueado: o ponto só vale no tablet da entrada." : "Permitido: a equipe também pode bater ponto pelo Portal, no celular."}</p></div>
+      <button class="btn-alt" data-act="pontoCel">${cfgPonto.permitirCelular === false ? "Permitir de novo" : "Bloquear (só tablet)"}</button></div></div>`);
+  }
+  function vFichas0() {
     corpo.innerHTML = !equipe.length ? '<div class="card">Nenhum funcionário ativo.</div>' : `<div class="card"><table><tr><th>Nome</th><th>Cargo</th><th>Telefone</th><th>Horário</th><th>Jornada</th><th>Admissão</th>${admin ? "<th></th>" : ""}</tr>
       ${equipe.map((m) => { const f = fichas[m.uid] || {}; return `<tr><td><b>${esc(m.nome)}</b><br><small class="text-ink/70">${esc(m.email || "")}</small></td><td>${esc(f.cargo || "—")}</td>
         <td>${f.telefone ? `<a class="underline text-brand-dark" href="https://wa.me/${f.telefone.replace(/\D/g, "").length <= 11 ? "55" : ""}${f.telefone.replace(/\D/g, "")}" target="_blank" rel="noopener">${esc(f.telefone)}</a>` : "—"}</td>
@@ -138,6 +143,7 @@ export async function render(el, { perfil }) {
     try {
       if (a === "aprovar") await decidir(aj, true);
       else if (a === "recusar") { if (confirm(`Recusar o pedido de ${aj.nome}?`)) await decidir(aj, false); }
+      else if (a === "pontoCel") { const novo = cfgPonto.permitirCelular === false; await setDoc(doc(db, "config", "ponto"), { permitirCelular: novo }, { merge: true }); await auditar(perfil, "ponto_celular", novo ? "permitido" : "bloqueado (só tablet)"); }
       else if (a === "editF") abrirFicha(equipe.find((m) => m.uid === b.dataset.id));
       else if (a === "csv") exportarCSV();
       else if (a === "imprimir") window.print();
@@ -171,6 +177,7 @@ export async function render(el, { perfil }) {
   const ver = (s) => s.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
   const outras = [
     onSnapshot(collection(db, "ajustes_ponto"), (s) => { ajustes = ver(s); montar(); }, erro),
+    onSnapshot(doc(db, "config", "ponto"), (s) => { cfgPonto = s.exists() ? s.data() : {}; if (aba === "fichas") vFichas(); }, erro),
     onSnapshot(collection(db, "funcionarios"), (s) => { fichas = {}; s.docs.forEach((d) => { fichas[d.id] = d.data(); }); if (aba === "fichas") vFichas(); }, erro)
   ];
   const relogio = setInterval(() => { if (aba === "hoje") vHoje(); }, 60000);

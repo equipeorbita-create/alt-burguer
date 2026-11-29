@@ -63,7 +63,7 @@ export async function render(el, { perfil }) {
             <td class="whitespace-nowrap">
               <button class="btn-alt" data-act="toggle" data-id="${u.id}" ${eu ? "disabled" : ""}>${u.ativo ? "Desativar" : "Reativar"}</button>
               <button class="btn-alt" data-act="reset" data-id="${u.id}">Redefinir senha</button>
-              ${u.papel === "admin" ? "" : `<button class="btn-alt" data-act="conf" data-id="${u.id}" ${u.papel === "gerente" ? "disabled" : ""}>${u.papel === "gerente" || u.conferente ? "Conferente ✔" : "Tornar conferente"}</button>`}
+              ${u.papel === "admin" || u.papel === "quiosque" ? "" : `<button class="btn-alt" data-act="conf" data-id="${u.id}" ${u.papel === "gerente" ? "disabled" : ""}>${u.papel === "gerente" || u.conferente ? "Conferente ✔" : "Tornar conferente"}</button>`}
             </td></tr>`;
         }).join("")}
       </table>`;

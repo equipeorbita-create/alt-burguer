@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<title>ALT BURGUER · Ponto</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#272928">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@400;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script>tailwind.config = { theme: { extend: { colors: { ink: '#272928', paper: '#F4F1E6', brand: { DEFAULT: '#EA681D', dark: '#B8470B' } } } } }</script>
+<link rel="stylesheet" href="css/app.css">
+<style>
+  body{background:#272928;color:#F4F1E6;background-image:none;user-select:none;-webkit-user-select:none}
+  .k-relogio{font:400 clamp(4rem,14vw,9rem)/1 var(--display);letter-spacing:.02em}
+  .k-nome{min-height:92px;border-radius:18px;border:3px solid #F4F1E6;background:transparent;color:#F4F1E6;font:400 1.6rem var(--display);text-transform:uppercase;letter-spacing:.04em;padding:10px 14px;cursor:pointer}
+  .k-nome:active{background:#EA681D;border-color:#EA681D;color:#272928}
+  .k-acao{min-height:88px;border-radius:18px;border:0;background:#EA681D;color:#272928;font:400 1.7rem var(--display);text-transform:uppercase;letter-spacing:.05em;cursor:pointer;padding:12px}
+  .k-acao.sec{background:transparent;border:3px solid #F4F1E6;color:#F4F1E6}
+  dialog{background:#1c1e1d;color:#F4F1E6;border:2px solid #F4F1E6}
+  dialog .input{background:#fff;color:#272928;font-size:1.6rem;text-align:center;letter-spacing:.2em}
+</style>
+</head>
+<body class="min-h-screen p-5">
+<main class="max-w-4xl mx-auto text-center">
+  <svg class="logo mx-auto" style="width:110px;color:#F4F1E6" viewBox="0 0 200 146" role="img" aria-label="ALT BURGUER" fill="currentColor" font-family="Anton, Impact, 'Arial Narrow', sans-serif"><text x="0" y="84" font-size="104" textLength="200" lengthAdjust="spacingAndGlyphs">ALT</text><text x="0" y="140" font-size="58" textLength="200" lengthAdjust="spacingAndGlyphs">BURGUER</text></svg>
+  <div id="relogio" class="k-relogio mt-4">--:--</div>
+  <p id="data" class="text-xl mb-6" style="color:rgba(244,241,230,.75)"></p>
+  <div id="tela"><p>Carregando…</p></div>
+</main>
+<dialog id="dlg"></dialog>
+<div id="toast" class="hidden" role="status"></div>
+<button id="sairTablet" class="fixed bottom-3 right-3 text-xs underline" style="color:rgba(244,241,230,.4)">Sair do tablet</button>
+<script type="module" src="js/quiosque.js"></script>
+</body>
+</html>

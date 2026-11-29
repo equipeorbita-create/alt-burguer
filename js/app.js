@@ -59,6 +59,7 @@ const menu = (aberto) => {
 
 observarSessao((p) => {
   if (!p) return location.replace("index.html");
+  if (p.papel === "quiosque") return location.replace("ponto.html");   // a conta do tablet só abre a tela de ponto
   perfil = p;
   const lista = Object.entries(MODULOS).filter(([, m]) => m.papeis.includes(p.papel));
 
