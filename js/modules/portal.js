@@ -2,6 +2,7 @@ import { db } from "../firebase.js";
 import { traduzErro } from "../auth.js";
 import { esc, toast, auditar, hojeISO, fmtDia, fmtData } from "../util.js";
 import { carregarEquipe } from "../core/equipe.js";
+import { aplicarEdicoes, ACOES_EDICAO } from "../core/ponto-edicao.js";
 import { TIPOS_PONTO, diaFortaleza, horaFortaleza, fmtHoras, proximosTipos, situacao, agruparTurnos, totalSegundos, mesAtual, inicioMesMs, fimMesMs } from "../core/ponto.js";
 import {
   collection, doc, onSnapshot, addDoc, updateDoc, deleteDoc, query, where, orderBy, limit, arrayUnion, Timestamp, serverTimestamp
@@ -15,7 +16,7 @@ export async function render(el, { perfil }) {
   const uid = perfil.uid, admin = perfil.papel === "admin", operacional = admin || perfil.papel === "gerente", temPonto = !admin;
   const equipe = await carregarEquipe(perfil);
   const nomeDe = (id) => equipe.find((m) => m.uid === id)?.nome || "";
-  let coms = [], manual = [], regs = [], ajustes = [], aba = "inicio", editando = null, tipoCom = "alerta", cfgPonto = {};
+  let coms = [], manual = [], regs = [], ajustes = [], aba = "inicio", editando = null, tipoCom = "alerta", cfgPonto = {}, edicoes = [], hist = [], mesHist = mesAtual(), subHist = null;
   const ABAS = [["inicio", "Alertas e notícias"], ["manual", "Manual"], ...(temPonto ? [["ponto", "Ponto"]] : [])];
 
   el.innerHTML = `<div id="raiz">
@@ -114,9 +115,32 @@ export async function render(el, { perfil }) {
   }
 
   // ===== Ponto =====
+  const edsMs = () => edicoes.map((e) => ({ ...e, ms: e.em?.toMillis?.() ?? 0, emNovo: e.emNovo?.toMillis?.() ?? null }));
+  const efet = (lista) => aplicarEdicoes(lista, edsMs()); // lista em qualquer ordem
+  const efDesc = () => efet(regs).efetivos.reverse();
+  const marca = (r) => horaFortaleza(r.ms) + (r.origem === "ajuste" ? "*" : "") + (r.incluido ? ' <span class="tag" title="Incluído pela direção">incluído</span>' : r.editado ? ` <span class="tag" title="${esc(r.motivoEdicao || "")}">ajustado (era ${horaFortaleza(r.msOriginal)})</span>` : "");
+  function histMes() {
+    const { efetivos, anulados } = efet(hist), ini = inicioMesMs(mesHist), fim = fimMesMs(mesHist);
+    const ts = agruparTurnos(efetivos).filter((t) => { const k = t.inicio ?? t.regs[0].ms; return k >= ini && k < fim; });
+    const dias = [...new Set(ts.map((t) => t.dia))].sort().reverse();
+    return `<div class="card mt-5" style="max-width:34rem"><h3 class="h2">Meu histórico</h3>
+      <p class="text-xs text-ink/70 mt-1">Seus registros ficam guardados por 5 anos. Se a direção ajustar um horário, o original continua aparecendo aqui.</p>
+      <label class="mt-3 block">Mês<input id="mesHist" type="month" class="input" value="${mesHist}" min="${diaFortaleza(Date.now() - 1830 * 864e5).slice(0, 7)}" max="${mesAtual()}"></label>
+      <p class="text-ink/70 text-sm mt-2">Total do mês: <b>${fmtHoras(totalSegundos(ts))}</b> em ${ts.filter((t) => !t.incompleto).length} dias</p>
+      ${dias.length ? `<table><tr><th>Dia</th><th>Registros</th><th>Total</th></tr>${dias.map((d) => { const x = ts.filter((t) => t.dia === d);
+        return `<tr><td>${fmtDia(d)}</td><td>${x.flatMap((t) => t.regs).map(marca).join(" · ")}</td><td>${x.some((t) => t.incompleto) ? '<span class="tag bad">Incompleto</span>' : fmtHoras(totalSegundos(x))}</td></tr>`; }).join("")}</table>` : '<p class="mt-3 text-ink/70">Sem registros neste mês.</p>'}
+      ${anulados.filter((r) => r.ms >= ini && r.ms < fim).length ? `<p class="text-xs text-ink/70 mt-2">Registros anulados pela direção: ${anulados.filter((r) => r.ms >= ini && r.ms < fim).map((r) => `${TIPOS_PONTO[r.tipo]} ${fmtDia(diaFortaleza(r.ms))} ${horaFortaleza(r.ms)} (${esc(r.motivoEdicao)})`).join("; ")}</p>` : ""}
+      <p class="text-xs text-ink/70 mt-2">* registro lançado por ajuste aprovado.</p></div>`;
+  }
+  function assinarHist() {
+    subHist?.();
+    subHist = onSnapshot(query(collection(db, "ponto", uid, "registros"), where("em", ">=", Timestamp.fromMillis(inicioMesMs(mesHist) - 2 * 864e5)), where("em", "<", Timestamp.fromMillis(fimMesMs(mesHist) + 2 * 864e5)), orderBy("em")),
+      (s) => { hist = ver(s).map((r) => ({ ...r, ms: r.em.toMillis() })); if (aba === "ponto") aPonto(); }, erro);
+  }
   function aPonto() {
-    const agora = Date.now(), ult = regs[0], sit = situacao(ult, agora), prox = proximosTipos(ult, agora);
-    const turnos = agruparTurnos([...regs].reverse()), mes = mesAtual();
+    const rd = efDesc();
+    const agora = Date.now(), ult = rd[0], sit = situacao(ult, agora), prox = proximosTipos(ult, agora);
+    const turnos = agruparTurnos([...rd].reverse()), mes = mesAtual();
     const doMes = turnos.filter((t) => (t.inicio ?? t.regs[0].ms) >= inicioMesMs(mes) && (t.inicio ?? t.regs[0].ms) < fimMesMs(mes));
     const turnoAtual = turnos[turnos.length - 1]?.aberto ? turnos[turnos.length - 1] : null;
     const btns = prox.map((t, i) => `<button class="${i === 0 ? "btn" : "btn-alt"}" style="${i === 0 ? "min-height:68px;font-size:1.3rem" : ""}" data-act="bater" data-tipo="${t}">${i === 0 ? "Bater ponto: " : ""}${TIPOS_PONTO[t]}</button>`).join("");
@@ -130,19 +154,19 @@ export async function render(el, { perfil }) {
         <p class="text-ink/70 text-sm mt-1">Total no mês: <b>${fmtHoras(totalSegundos(doMes))}</b> em ${doMes.filter((t) => !t.incompleto).length} dias</p>
         ${dias.length ? `<table><tr><th>Dia</th><th>Registros</th><th>Total</th></tr>${dias.map((d) => {
           const ts = turnos.filter((t) => t.dia === d);
-          return `<tr><td>${fmtDia(d)}</td><td>${ts.flatMap((t) => t.regs).map((r) => horaFortaleza(r.ms) + (r.origem === "ajuste" ? "*" : "")).join(" · ")}</td>
+          return `<tr><td>${fmtDia(d)}</td><td>${ts.flatMap((t) => t.regs).map(marca).join(" · ")}</td>
             <td>${ts.some((t) => t.incompleto) ? '<span class="tag bad">Incompleto</span>' : fmtHoras(totalSegundos(ts))}</td></tr>`;
         }).join("")}</table><p class="text-xs text-ink/70 mt-2">* registro lançado por ajuste aprovado.</p>` : '<p class="mt-3 text-ink/70">Nenhum registro ainda.</p>'}</div>
       ${ajustes.length ? `<div class="card mt-5" style="max-width:34rem"><h3 class="h2 mb-2">Meus pedidos de ajuste</h3><table><tr><th>Quando</th><th>Tipo</th><th>Situação</th></tr>
         ${[...ajustes].sort((a, b) => (b.criadoEm?.seconds || 0) - (a.criadoEm?.seconds || 0)).slice(0, 8).map((a) => {
           const [c, r] = ST_AJ[a.status] || ["", a.status];
           return `<tr><td>${fmtDia(a.dia)} ${horaFortaleza(a.em.toMillis())}</td><td>${TIPOS_PONTO[a.tipo]}</td><td><span class="tag ${c}">${r}</span></td></tr>`;
-        }).join("")}</table></div>` : ""}`;
+        }).join("")}</table></div>` : ""}${histMes()}`;
   }
 
   async function bater(tipo) {
     if (cfgPonto.permitirCelular === false) return toast("O ponto deve ser batido no tablet da entrada.");
-    const ult = regs[0];
+    const ult = efDesc()[0];
     if (!proximosTipos(ult, Date.now()).includes(tipo)) return toast("Esse registro não é o próximo da sequência. Atualize a tela.");
     if (ult && Date.now() - ult.ms < 15000) return toast("Você acabou de registrar. Aguarde alguns segundos.");
     await addDoc(collection(db, "ponto", uid, "registros"), { tipo, em: serverTimestamp(), origem: "ponto", por: uid, porNome: perfil.nome });
@@ -179,6 +203,7 @@ export async function render(el, { perfil }) {
       else if (a === "esqueci") { fA.reset(); fA.elements.dia.value = hojeISO(); fA.elements.dia.max = hojeISO(); dA.showModal(); }
     } catch (err) { erro(err); } finally { b.disabled = false; }
   });
+  raiz.addEventListener("change", (e) => { if (e.target.id === "mesHist" && e.target.value) { mesHist = e.target.value; hist = []; assinarHist(); aPonto(); } });
   raiz.addEventListener("submit", async (e) => {
     e.preventDefault();
     const btn = e.target.querySelector(".btn"); btn.disabled = true;
@@ -195,6 +220,9 @@ export async function render(el, { perfil }) {
   if (temPonto) {
     paradas.push(onSnapshot(query(collection(db, "ponto", uid, "registros"), orderBy("em", "desc"), limit(150)),
       (s) => { regs = ver(s).map((r) => ({ ...r, ms: r.em.toMillis() })); if (aba === "ponto") aPonto(); }, erro));
+    assinarHist();
+    paradas.push(() => subHist?.());
+    paradas.push(onSnapshot(query(collection(db, "ponto_edicoes"), where("uid", "==", uid)), (s) => { edicoes = ver(s); if (aba === "ponto") aPonto(); }, erro));
     paradas.push(onSnapshot(query(collection(db, "ajustes_ponto"), where("uid", "==", uid)),
       (s) => { ajustes = ver(s); if (aba === "ponto") aPonto(); }, erro));
   }
