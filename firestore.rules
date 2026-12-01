@@ -13,7 +13,7 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/usuarios/$(request.auth.uid));
     }
     function ativo() {
-      return logado() && existePerfil() && meuPerfil().ativo == true;
+      return logado() && existePerfil() && meuPerfil().ativo == true && meuPerfil().papel != 'quiosque';   // a conta do tablet de ponto não é uma pessoa: só vê a lista de nomes
     }
     function ehAdmin() {
       return ativo() && meuPerfil().papel == 'admin';
@@ -21,8 +21,16 @@ service cloud.firestore {
     function ehGerente() {
       return ativo() && meuPerfil().papel == 'gerente';
     }
+    function ehQuiosque() {
+      return logado() && existePerfil() && meuPerfil().ativo == true && meuPerfil().papel == 'quiosque';
+    }
+    // sócio pode bloquear o ponto pelo celular (só tablet)
+    function permiteCelular() {
+      return !exists(/databases/$(database)/documents/config/ponto)
+        || get(/databases/$(database)/documents/config/ponto).data.get('permitirCelular', true) == true;
+    }
     function papelValido(p) {
-      return p in ['admin', 'gerente', 'funcionario'];
+      return p in ['admin', 'gerente', 'funcionario', 'quiosque'];
     }
 
     function lancPath(id) {
@@ -107,6 +115,8 @@ service cloud.firestore {
       // Cada pessoa lê o próprio perfil; sócios leem todos.
       allow read: if logado() && (request.auth.uid == uid || ehAdmin());
       allow read: if ehGerente() && resource.data.papel == 'funcionario';
+      // o tablet de ponto lista os nomes (a senha é conferida pelo próprio Firebase)
+      allow read: if ehQuiosque() && resource.data.papel in ['funcionario', 'gerente'];
 
       allow create: if ehAdmin()
         && papelValido(request.resource.data.papel)
@@ -206,7 +216,7 @@ service cloud.firestore {
       allow read: if ehAdmin();
 
       allow create: if ehAdmin()
-        && request.resource.data.tipo in ['despesa', 'entrada', 'retirada', 'emprestimo', 'reembolso']
+        && request.resource.data.tipo in ['despesa', 'entrada', 'retirada', 'emprestimo', 'reembolso', 'pagamento_fatura']
         && request.resource.data.valor is number
         && request.resource.data.valor > 0
         && request.resource.data.data is string
@@ -417,8 +427,9 @@ service cloud.firestore {
         && request.resource.data.tipo in ['entrada', 'intervalo_inicio', 'intervalo_fim', 'saida']
         && (
           ( request.auth.uid == uid
-            && request.resource.data.origem == 'ponto'
-            && request.resource.data.em == request.time )
+            && request.resource.data.em == request.time
+            && ( request.resource.data.origem == 'quiosque'
+                 || ( request.resource.data.origem == 'ponto' && permiteCelular() ) ) )
           ||
           ( ehOperacional()
             && request.resource.data.origem == 'ajuste'
@@ -525,6 +536,73 @@ service cloud.firestore {
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['valor']) || ehAdmin())
         && (!('valor' in request.resource.data) || request.resource.data.valor == null
             || (request.resource.data.valor is number && request.resource.data.valor >= 0));
+      allow delete: if false;
+    }
+
+    // ---------- Fase 9: caixa, contas a pagar e cartão ----------
+    match /cartoes/{id} {
+      allow read: if ehAdmin();
+      allow create, update: if ehAdmin()
+        && request.resource.data.nome is string && request.resource.data.nome.size() > 0 && request.resource.data.nome.size() <= 60
+        && request.resource.data.diaFechamento is number && request.resource.data.diaFechamento >= 1 && request.resource.data.diaFechamento <= 31
+        && request.resource.data.diaVencimento is number && request.resource.data.diaVencimento >= 1 && request.resource.data.diaVencimento <= 31
+        && request.resource.data.ativo is bool;
+      allow delete: if false;
+    }
+    // Fatura paga: o registro (e o lançamento que tira do caixa) nunca é editado nem apagado
+    match /faturas/{id} {
+      allow read: if ehAdmin();
+      allow create: if ehAdmin() && request.resource.data.valorPago is number && request.resource.data.valorPago > 0;
+      allow update, delete: if false;
+    }
+    match /contas/{id} {
+      allow read: if ehAdmin();
+      allow create, update: if ehAdmin()
+        && request.resource.data.descricao is string && request.resource.data.descricao.size() > 0 && request.resource.data.descricao.size() <= 200
+        && request.resource.data.valor is number && request.resource.data.valor > 0
+        && request.resource.data.vencimento is string && request.resource.data.vencimento.size() == 10
+        && request.resource.data.status in ['aberta', 'paga'];
+      allow delete: if ehAdmin() && resource.data.status == 'aberta';
+    }
+    // Fechamento do dia: o gerente ou o sócio fecha; os valores só o sócio lê (o gerente vê só a situação do dia)
+    match /fechamentos/{id} {
+      allow read: if ehAdmin();
+      allow create: if ehOperacional()
+        && request.resource.data.status == 'fechado' && request.resource.data.data == id && request.resource.data.fechadoPor == request.auth.uid;
+      allow update: if ehAdmin()
+        || (ehOperacional() && resource.data.status == 'reaberto' && request.resource.data.status == 'fechado' && request.resource.data.fechadoPor == request.auth.uid);
+      allow delete: if false;
+    }
+    match /fechamentos_status/{id} {
+      allow read: if ehOperacional();
+      allow create: if ehOperacional()
+        && request.resource.data.status == 'fechado' && request.resource.data.data == id && request.resource.data.fechadoPor == request.auth.uid;
+      allow update: if ehAdmin()
+        || (ehOperacional() && resource.data.status == 'reaberto' && request.resource.data.status == 'fechado' && request.resource.data.fechadoPor == request.auth.uid);
+      allow delete: if false;
+    }
+    match /recebiveis/{id} {
+      allow read: if ehAdmin();
+      allow create: if ehOperacional() && request.resource.data.status == 'previsto' && request.resource.data.liquido is number;
+      allow update, delete: if ehAdmin();
+    }
+
+    // ---------- Fase 10B: biometria facial (dado sensível) ----------
+    // O modelo do rosto (128 números, não é foto) só pode ser lido e gravado pela PRÓPRIA pessoa; nem os sócios leem.
+    // Sócios só podem apagá-lo (redefinir). O aceite do termo fica registrado com a hora do servidor.
+    match /biometria/{uid} {
+      allow read: if ativo() && request.auth.uid == uid;
+      allow create, update: if ativo() && request.auth.uid == uid
+        && request.resource.data.descritor is list && request.resource.data.descritor.size() == 128;
+      allow delete: if ehAdmin();
+    }
+    match /consentimentos/{uid} {
+      allow read: if ehOperacional() || (ativo() && request.auth.uid == uid);
+      allow create, update: if ativo() && request.auth.uid == uid
+        && request.resource.data.aceito == true && request.resource.data.cadastrada == true
+        && request.resource.data.versao is string && request.resource.data.em == request.time;
+      allow update: if ehAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cadastrada', 'resetadoPor', 'resetadoEm']);
       allow delete: if false;
     }
 

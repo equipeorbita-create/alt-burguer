@@ -49,11 +49,11 @@ async function paraBase64(blob) {
   return btoa(s);
 }
 
-export async function enviarParaDrive(blob, { pasta, nome }) {
+export async function enviarParaDrive(blob, { pasta, nome, privada = false }) {
   if (!driveConfigurado()) throw new Error("DRIVE_NAO_CONFIGURADO");
   const token = await auth.currentUser.getIdToken();
   const r = await fetch(DRIVE_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ token, pasta, nome: `${new Date().toLocaleDateString("en-CA", { timeZone: "America/Fortaleza" })}_${nome}`, dados: await paraBase64(blob) }) });
+    body: JSON.stringify({ token, privada, pasta, nome: `${new Date().toLocaleDateString("en-CA", { timeZone: "America/Fortaleza" })}_${nome}`, dados: await paraBase64(blob) }) });
   const j = await r.json();
   if (!j.ok) throw new Error("UPLOAD_FALHOU");
   return { id: j.id, url: j.url };

@@ -5,7 +5,7 @@ import { carregarEquipe } from "../core/equipe.js";
 import { DIAS } from "../core/rotinas.js";
 import { TIPOS_PONTO, horaFortaleza, fmtHoras, situacao, agruparTurnos, totalSegundos, mesAtual, inicioMesMs, fimMesMs } from "../core/ponto.js";
 import {
-  collection, doc, onSnapshot, updateDoc, setDoc, runTransaction, query, where, orderBy, Timestamp, serverTimestamp
+  collection, doc, onSnapshot, updateDoc, setDoc, deleteDoc, runTransaction, query, where, orderBy, Timestamp, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const erro = (e) => { console.error(e); toast(e.message === "JA_FEITO" ? "Este pedido já foi decidido por outra pessoa." : traduzErro(e)); };
@@ -16,7 +16,7 @@ const ST_AJ = { pendente: ["", "Pendente"], aprovado: ["ok", "Aprovado"], recusa
 export async function render(el, { perfil }) {
   const admin = perfil.papel === "admin", uid = perfil.uid;
   const equipe = await carregarEquipe(perfil);
-  let aba = "hoje", mes = mesAtual(), reg = {}, ajustes = [], fichas = {}, fFunc = "", editando = null, subs = [], cfgPonto = {};
+  let aba = "hoje", mes = mesAtual(), reg = {}, ajustes = [], fichas = {}, fFunc = "", editando = null, subs = [], cfgPonto = {}, consent = {};
 
   el.innerHTML = `<div id="raiz">
     <div id="abas" class="flex flex-wrap gap-3 mb-5"></div><div id="corpo"></div>
@@ -32,6 +32,10 @@ export async function render(el, { perfil }) {
   </div>`;
   const raiz = el.querySelector("#raiz"), corpo = raiz.querySelector("#corpo"), dF = raiz.querySelector("#dF"), fF = raiz.querySelector("#fF");
   const ABAS = [["hoje", "Hoje"], ["registros", "Espelho de ponto"], ["ajustes", "Ajustes"], ["fichas", "Funcionários"]];
+  const rosto = (id) => consent[id]?.cadastrada ? `<span class="tag ok">cadastrado</span>${admin ? ` <button class="btn-alt" data-act="resetRosto" data-id="${id}">Redefinir</button>` : ""}` : '<span class="tag bad">pendente</span>';
+  // marca registros feitos só com senha (sem rosto) e mostra o link da foto de evidência
+  const rotuloReg = (r) => horaFortaleza(r.ms) + (r.origem === "ajuste" ? "*" : "") + (r.verificacao === "senha" ? ' <span class="tag bad" title="Registrado só com senha, sem reconhecimento facial">sem facial</span>' : "")
+    + (r.foto ? ` <a class="underline text-brand-dark" href="${esc(r.foto)}" target="_blank" rel="noopener">foto</a>` : "");
   const pendentes = () => ajustes.filter((a) => a.status === "pendente").length;
 
   function montar() {
@@ -72,13 +76,13 @@ export async function render(el, { perfil }) {
       ${l.map(({ m, ts, total, dias, inc }) => `<div class="card mb-4"><div class="flex flex-wrap items-center gap-3"><h3 class="h2 flex-1">${esc(m.nome)}</h3>
           <span class="tag">${fmtHoras(total)} em ${dias} dias</span>${inc ? `<span class="tag bad">${inc} incompleto(s)</span>` : ""}</div>
         ${ts.length ? `<table><tr><th>Dia</th><th>Registros</th><th>Total</th></tr>${[...ts].sort((a, b) => b.dia.localeCompare(a.dia)).map((t) => `<tr><td>${fmtDia(t.dia)}</td>
-          <td>${t.regs.map((r) => horaFortaleza(r.ms) + (r.origem === "ajuste" ? "*" : "")).join(" · ")}</td>
+          <td>${t.regs.map(rotuloReg).join(" · ")}</td>
           <td>${t.incompleto ? '<span class="tag bad">Incompleto</span>' : fmtHoras(t.segundos)}</td></tr>`).join("")}</table>` : '<p class="text-ink/70 mt-2">Sem registros neste mês.</p>'}</div>`).join("")}
       <p class="text-xs text-ink/70">* registro lançado por ajuste aprovado. O turno conta no dia em que começou, mesmo que termine depois da meia-noite.</p>`;
   }
   function exportarCSV() {
     const cab = ["Funcionário", "Dia", "Registros", "Total (horas)", "Situação"];
-    const linhas = linhasEspelho().flatMap(({ m, ts }) => ts.map((t) => [m.nome, t.dia, t.regs.map((r) => `${TIPOS_PONTO[r.tipo]} ${horaFortaleza(r.ms)}${r.origem === "ajuste" ? "*" : ""}`).join(" | "),
+    const linhas = linhasEspelho().flatMap(({ m, ts }) => ts.map((t) => [m.nome, t.dia, t.regs.map((r) => `${TIPOS_PONTO[r.tipo]} ${horaFortaleza(r.ms)}${r.origem === "ajuste" ? "*" : ""}${r.verificacao === "senha" ? " (sem facial)" : ""}`).join(" | "),
       t.segundos == null ? "" : String(Math.round(t.segundos / 36) / 100).replace(".", ","), t.incompleto ? "incompleto" : "ok"].map(csvCel).join(";")));
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["\ufeff" + [cab.map(csvCel).join(";"), ...linhas].join("\r\n")], { type: "text/csv" }));
@@ -117,11 +121,11 @@ export async function render(el, { perfil }) {
       <button class="btn-alt" data-act="pontoCel">${cfgPonto.permitirCelular === false ? "Permitir de novo" : "Bloquear (só tablet)"}</button></div></div>`);
   }
   function vFichas0() {
-    corpo.innerHTML = !equipe.length ? '<div class="card">Nenhum funcionário ativo.</div>' : `<div class="card"><table><tr><th>Nome</th><th>Cargo</th><th>Telefone</th><th>Horário</th><th>Jornada</th><th>Admissão</th>${admin ? "<th></th>" : ""}</tr>
+    corpo.innerHTML = !equipe.length ? '<div class="card">Nenhum funcionário ativo.</div>' : `<div class="card"><table><tr><th>Nome</th><th>Cargo</th><th>Telefone</th><th>Horário</th><th>Jornada</th><th>Admissão</th><th>Rosto</th>${admin ? "<th></th>" : ""}</tr>
       ${equipe.map((m) => { const f = fichas[m.uid] || {}; return `<tr><td><b>${esc(m.nome)}</b><br><small class="text-ink/70">${esc(m.email || "")}</small></td><td>${esc(f.cargo || "—")}</td>
         <td>${f.telefone ? `<a class="underline text-brand-dark" href="https://wa.me/${f.telefone.replace(/\D/g, "").length <= 11 ? "55" : ""}${f.telefone.replace(/\D/g, "")}" target="_blank" rel="noopener">${esc(f.telefone)}</a>` : "—"}</td>
         <td>${f.horaEntrada && f.horaSaida ? `${f.horaEntrada} às ${f.horaSaida}` : "—"}${(f.dias || []).length ? `<br><small class="text-ink/70">${f.dias.map((d) => DIAS[d]).join(", ")}</small>` : ""}</td><td>${f.jornada ? f.jornada + " h/dia" : "—"}</td><td>${f.admissao ? fmtDia(f.admissao) : "—"}</td>
-        ${admin ? `<td><button class="btn-alt" data-act="editF" data-id="${m.uid}">Editar</button></td>` : ""}</tr>`; }).join("")}</table></div>`;
+        <td>${rosto(m.uid)}</td>${admin ? `<td><button class="btn-alt" data-act="editF" data-id="${m.uid}">Editar</button></td>` : ""}</tr>`; }).join("")}</table></div>`;
   }
   function abrirFicha(m) {
     editando = m; raiz.querySelector("#tF").textContent = `Ficha · ${m.nome}`;
@@ -143,6 +147,7 @@ export async function render(el, { perfil }) {
     try {
       if (a === "aprovar") await decidir(aj, true);
       else if (a === "recusar") { if (confirm(`Recusar o pedido de ${aj.nome}?`)) await decidir(aj, false); }
+      else if (a === "resetRosto") { const nm = equipe.find((m) => m.uid === b.dataset.id)?.nome; if (confirm(`Redefinir o rosto de ${nm}? O modelo será apagado e ele cadastra de novo no tablet (com novo aceite do termo).`)) { await deleteDoc(doc(db, "biometria", b.dataset.id)); await updateDoc(doc(db, "consentimentos", b.dataset.id), { cadastrada: false, resetadoPor: uid, resetadoEm: serverTimestamp() }); await auditar(perfil, "rosto_redefinido", nm); toast("Rosto apagado. Peça para a pessoa cadastrar no tablet."); } }
       else if (a === "pontoCel") { const novo = cfgPonto.permitirCelular === false; await setDoc(doc(db, "config", "ponto"), { permitirCelular: novo }, { merge: true }); await auditar(perfil, "ponto_celular", novo ? "permitido" : "bloqueado (só tablet)"); }
       else if (a === "editF") abrirFicha(equipe.find((m) => m.uid === b.dataset.id));
       else if (a === "csv") exportarCSV();
@@ -178,6 +183,7 @@ export async function render(el, { perfil }) {
   const outras = [
     onSnapshot(collection(db, "ajustes_ponto"), (s) => { ajustes = ver(s); montar(); }, erro),
     onSnapshot(doc(db, "config", "ponto"), (s) => { cfgPonto = s.exists() ? s.data() : {}; if (aba === "fichas") vFichas(); }, erro),
+    onSnapshot(collection(db, "consentimentos"), (s) => { consent = {}; s.docs.forEach((d) => { consent[d.id] = d.data(); }); if (aba === "fichas") vFichas(); }, erro),
     onSnapshot(collection(db, "funcionarios"), (s) => { fichas = {}; s.docs.forEach((d) => { fichas[d.id] = d.data(); }); if (aba === "fichas") vFichas(); }, erro)
   ];
   const relogio = setInterval(() => { if (aba === "hoje") vHoje(); }, 60000);
