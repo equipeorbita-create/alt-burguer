@@ -1,5 +1,7 @@
 import { observarSessao, sair } from "./auth.js";
 import { esc, PAPEIS } from "./util.js";
+import { db } from "./firebase.js";
+import { doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // Ícones simples (24x24, traço). Cada módulo novo das próximas fases entra em MODULOS.
 const ICONES = {
@@ -18,6 +20,7 @@ const ICONES = {
   rotinas: "M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2M9 5h6M9 14l2 2 4-4",
   caixa: "M3 7h18v12H3zM3 7l2-3h14l2 3M16 13h2",
   contas: "M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6M9 15h4",
+  assistente: "M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z",
   mais: "M4 6h16M4 12h16M4 18h16"
 };
 const icone = (k) => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONES[k]}"/></svg>`;
@@ -37,6 +40,7 @@ const MODULOS = {
   fornecedores: { nome: "Fornecedores", icone: "fornecedores", papeis: ["admin"],                          carregar: () => import("./modules/fornecedores.js") },
   patrimonio:   { nome: "Patrimônio",   icone: "patrimonio",   papeis: ["admin"],                          carregar: () => import("./modules/patrimonio.js") },
   relatorios:   { nome: "Relatórios",   icone: "relatorios",   papeis: ["admin"],                          carregar: () => import("./modules/relatorios.js") },
+  assistente:   { nome: "Assistente IA", icone: "assistente",  papeis: ["admin", "gerente"],               carregar: () => import("./modules/assistente.js") },
   usuarios:     { nome: "Usuários",     icone: "usuarios",     papeis: ["admin"],                          carregar: () => import("./modules/usuarios.js") }
 };
 
@@ -57,11 +61,13 @@ const menu = (aberto) => {
   $("scrim").classList.toggle("on", aberto);
 };
 
-observarSessao((p) => {
+observarSessao(async (p) => {
   if (!p) return location.replace("index.html");
   if (p.papel === "quiosque") return location.replace("ponto.html");   // a conta do tablet só abre a tela de ponto
   perfil = p;
-  const lista = Object.entries(MODULOS).filter(([, m]) => m.papeis.includes(p.papel));
+  let iaGerente = false;   // o gerente só vê o Assistente se os sócios liberaram
+  if (p.papel === "gerente") { try { const c = await getDoc(doc(db, "config", "assistente")); iaGerente = c.exists() && c.data().gerente === true; } catch (e) { /* sem acesso */ } }
+  const lista = Object.entries(MODULOS).filter(([k, m]) => m.papeis.includes(p.papel) && (k !== "assistente" || p.papel === "admin" || iaGerente));
 
   $("quem").innerHTML = `<b>${esc(p.nome)}</b><br><span>${esc(PAPEIS[p.papel] || p.papel)}</span>`;
   $("inicial").textContent = (p.nome || "?").trim().charAt(0).toUpperCase();

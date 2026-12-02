@@ -40,5 +40,6 @@ export const MSG_IA = {
   IA_SEM_ITENS: "Não encontrei itens na nota. Tente uma foto mais nítida ou use o XML.",
   IA_NAO_CONFIGURADA: "A leitura por IA ainda não foi configurada (chave do Gemini no Apps Script). Veja o guia.",
   IA_LIMITE: "O limite gratuito da IA foi atingido por agora. Tente de novo mais tarde.",
+  IA_NAO_LIBERADA: "O assistente ainda não foi liberado para o seu perfil pelos sócios.",
   IA_FALHOU: "A IA não respondeu. Verifique a internet e tente de novo."
 };
