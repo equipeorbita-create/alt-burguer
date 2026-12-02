@@ -15,6 +15,10 @@ function doPost(e) {
     const d = JSON.parse(e.postData.contents);
     const usr = usuarioDe(d.token);
     if (!usr || usr.ativo !== true) return saida({ ok: false, erro: 'nao_autorizado' });
+    if (d.acao === 'backup' || d.acao === 'backup_lista') {
+      if (usr.papel !== 'admin') return saida({ ok: false, erro: 'so_socios' });
+      return saida(d.acao === 'backup' ? fazerBackup() : { ok: true, arquivos: listarBackups().slice(0, 30) });
+    }
     if (d.acao === 'perguntar') return saida(podeAssistente(usr, d.token) ? perguntar(d) : { ok: false, erro: 'nao_liberado' });
     if (d.acao === 'ler_nota') return saida(usr.papel === 'admin' ? lerNota(d) : { ok: false, erro: 'so_socios' });
     const bytes = Utilities.base64Decode(d.dados || '');
