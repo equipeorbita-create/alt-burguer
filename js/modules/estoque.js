@@ -5,6 +5,7 @@ import { r2, carregarSocios } from "../core/financas.js";
 import { r3, estoqueDe, ordemPEPS, baixarPEPS, ajustarContagem, parseQtd, numero, diasAte, MOTIVOS } from "../core/estoque.js";
 import { lerCodigo } from "../core/scanner.js";
 import { parseNFe, sugerirInsumo, embalagensDe, valorDaLinha, chaveForn } from "../core/nfe.js";
+import { abaInicial } from "../core/inicio-config.js";
 import { filaAdd } from "../core/fila-dados.js";
 import { lerNotaComIA } from "../core/ia.js";
 import { MSG_IA } from "../core/nota-ia.js";
@@ -92,6 +93,7 @@ export async function render(el, { perfil }) {
   };
 
   // ---------- montagem das abas (uma vez) e atualização dos dados (a cada mudança) ----------
+  aba = abaInicial("estoque", ABAS.map((x) => x[0]), aba);
   function montar() {
     raiz.querySelector("#abas").innerHTML = ABAS.map(([k, l]) => `<button class="btn-alt ${aba === k ? "on" : ""}" data-aba="${k}">${l}</button>`).join("");
     corpo.innerHTML = ({ insumos: mInsumos, compra: mCompra, baixa: mBaixa, contagem: mContagem, mov: mMov, receb: mReceb }[aba])();

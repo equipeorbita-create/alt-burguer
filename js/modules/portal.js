@@ -2,6 +2,7 @@ import { db } from "../firebase.js";
 import { traduzErro } from "../auth.js";
 import { esc, toast, auditar, hojeISO, fmtDia, fmtData } from "../util.js";
 import { carregarEquipe } from "../core/equipe.js";
+import { abaInicial } from "../core/inicio-config.js";
 import { aplicarEdicoes, ACOES_EDICAO } from "../core/ponto-edicao.js";
 import { TIPOS_PONTO, diaFortaleza, horaFortaleza, fmtHoras, proximosTipos, situacao, agruparTurnos, totalSegundos, mesAtual, inicioMesMs, fimMesMs } from "../core/ponto.js";
 import {
@@ -44,6 +45,7 @@ export async function render(el, { perfil }) {
   const dC = raiz.querySelector("#dC"), dM = raiz.querySelector("#dM"), dA = raiz.querySelector("#dA");
   const fC = raiz.querySelector("#fC"), fM = raiz.querySelector("#fM"), fA = raiz.querySelector("#fA");
 
+  aba = abaInicial("portal", ABAS.map((x) => x[0]), aba);
   function montar() {
     raiz.querySelector("#abas").innerHTML = ABAS.map(([k, l]) => `<button class="btn-alt ${aba === k ? "on" : ""}" data-aba="${k}">${l}</button>`).join("");
     raiz.querySelector("#acoes").innerHTML = !operacional ? "" : aba === "inicio"

@@ -3,7 +3,9 @@ import { esc, PAPEIS, hojeISO, fmtDia, brl, toast } from "../util.js";
 import { resumo } from "../core/financas.js";
 import { carregarEntradas } from "../core/caixa-dados.js";
 import { estoqueDe, diasAte } from "../core/estoque-calc.js";
-import { collection, getDocs, doc, getDoc, query, where, updateDoc, arrayUnion } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { somaDias } from "../core/rotinas.js";
+import { ATALHOS, BLOCOS, aplicarConfig, listaParaEditar, mover, escolhidosDe } from "../core/inicio-config.js";
+import { collection, getDocs, doc, getDoc, setDoc, deleteDoc, query, where, orderBy, limit, updateDoc, arrayUnion } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const kpi = (rotulo, valor, dica = "") =>
   `<div class="card"><div class="text-ink/70 text-sm">${rotulo}</div>
@@ -30,9 +32,6 @@ function ligarAlertas(el, perfil) {
     catch (err) { console.error(err); b.disabled = false; toast("Não foi possível registrar. Tente de novo."); }
   });
 }
-const atalhos = `<div class="grid gap-4 sm:grid-cols-2"><a class="card block" href="#/rotinas"><h3 class="h2">Meu dia</h3><p class="text-ink/70 mt-1">Checklist de hoje e relato de prejuízos.</p></a>
-  <a class="card block" href="#/portal"><h3 class="h2">Bater ponto</h3><p class="text-ink/70 mt-1">Entrada, intervalo e saída. Manual e notícias.</p></a></div>`;
-
 // Sócio vê todas as tarefas; os demais só as que são deles (as regras também garantem isso no servidor)
 const tarefasDe = async (perfil) => (await getDocs(perfil.papel === "admin" ? collection(db, "tarefas") : query(collection(db, "tarefas"), where("responsaveis", "array-contains", perfil.uid))))
   .docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -40,83 +39,133 @@ async function recebPendentes(perfil) {
   if (!(perfil.papel === "admin" || perfil.papel === "gerente" || perfil.conferente === true)) return 0;
   try { return (await getDocs(query(collection(db, "recebimentos"), where("status", "==", "pendente")))).size; } catch (e) { console.error(e); return 0; }
 }
-const avisoReceb = (n) => (n ? `<a class="card block mb-4" href="#/estoque" style="border-left:10px solid var(--orange)"><h3 class="h2">${n} compra${n > 1 ? "s" : ""} aguardando conferência</h3><p class="text-ink/70 mt-1">Abra Estoque e toque em Recebimentos para conferir o que chegou.</p></a>` : "");
+const avisoReceb = (n) => (n ? `<a class="card block mb-4" href="#/estoque" data-go="estoque:receb" style="border-left:10px solid var(--orange)"><h3 class="h2">${n} compra${n > 1 ? "s" : ""} aguardando conferência</h3><p class="text-ink/70 mt-1">Toque para conferir o que chegou.</p></a>` : "");
+
+const LOCAL = (uid) => `alt_inicio_${uid}`;
+const lerLocal = (uid) => { try { return JSON.parse(localStorage.getItem(LOCAL(uid)) || "null"); } catch (e) { return null; } };
+const gravarLocal = (uid, v) => { try { v ? localStorage.setItem(LOCAL(uid), JSON.stringify(v)) : localStorage.removeItem(LOCAL(uid)); } catch (e) { /* sem armazenamento */ } };
+const grade = (h) => `<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mb-4">${h}</div>`;
 
 export async function render(el, { perfil }) {
-  const admin = perfil.papel === "admin";
-  const topo = `<div class="card mb-4"><h2 class="h2">Olá, ${esc(perfil.nome.split(" ")[0])}!</h2>
-    <p class="text-ink/70 mt-1">Você entrou como <b>${esc(PAPEIS[perfil.papel] || perfil.papel)}</b>.</p></div>`;
+  const uid = perfil.uid, hoje = hojeISO();
+  const ctx = { papel: perfil.papel, conferente: perfil.conferente === true, iaLiberada: false };
+  if (perfil.papel === "gerente") { try { const c = await getDoc(doc(db, "config", "assistente")); ctx.iaLiberada = c.exists() && c.data().gerente === true; } catch (e) { /* sem acesso */ } }
+  let salvo = lerLocal(uid);
+  try { const s = await getDoc(doc(db, "preferencias", uid)); if (s.exists()) { salvo = s.data(); gravarLocal(uid, salvo); } } catch (e) { /* offline: usa o local */ }
+  let cfg = aplicarConfig(salvo, ctx);
 
-  if (perfil.papel === "funcionario") {
-    const [al, nRec] = await Promise.all([alertasPendentes(perfil), recebPendentes(perfil)]);
-    el.innerHTML = topo + htmlAlertas(al) + avisoReceb(nRec) + atalhos;
-    ligarAlertas(el, perfil);
-    return;
+  // ---- dados dos blocos (cada um só é buscado se o bloco estiver na tela; guardado na memória) ----
+  const memo = {};
+  const L = (k, f) => memo[k] || (memo[k] = f().catch((e) => { console.error(e); return null; }));
+  const pegar = (n) => L(n, async () => (await getDocs(collection(db, n))).docs.map((d) => ({ id: d.id, ...d.data() })));
+  const D = {
+    tarefas: () => L("tarefas", () => tarefasDe(perfil)), insumos: () => pegar("insumos"),
+    lotes: () => L("lotes", async () => (await getDocs(query(collection(db, "lotes"), where("qtdAtual", ">", 0)))).docs.map((d) => ({ id: d.id, ...d.data() })))
+  };
+  const ERR = '<div class="card mb-4 text-ink/70">Não foi possível carregar este bloco.</div>';
+
+  const BL = {
+    async estoque() {
+      const [ins, lot] = await Promise.all([D.insumos(), D.lotes()]); if (!ins || !lot) return ERR;
+      const baixos = ins.filter((i) => i.ativo !== false && estoqueDe(lot, i.id) < i.estoqueMinimo).length, venc = lot.filter((l) => l.validade && diasAte(l.validade) <= 7).length;
+      return grade(kpi("Estoque abaixo do mínimo", baixos, baixos ? "veja em Estoque" : "tudo certo") + kpi("Lotes vencendo (7 dias)", venc, venc ? "use primeiro (PEPS)" : "nenhum"));
+    },
+    async tarefas() {
+      const tar = await D.tarefas(); if (!tar) return ERR;
+      const ab = tar.filter((t) => t.status !== "concluido");
+      return grade(kpi("Tarefas em aberto", ab.length) + kpi("Em andamento", tar.filter((t) => t.status === "andamento").length) + kpi("Atrasadas", ab.filter((t) => t.prazo && t.prazo < hoje).length, "passaram do prazo") + kpi("Pontos a melhorar", ab.filter((t) => t.tipo === "melhoria").length, "em aberto"));
+    },
+    async prazos() {
+      const tar = await D.tarefas(); if (!tar) return ERR;
+      const p = tar.filter((t) => t.status !== "concluido" && t.prazo).sort((a, b) => a.prazo.localeCompare(b.prazo)).slice(0, 6);
+      return `<div class="card mb-4"><h2 class="h2 mb-2">Próximos prazos</h2>${p.length ? `<ul class="space-y-1">${p.map((t) => `<li class="flex flex-wrap gap-3"><span class="tag ${t.prazo < hoje ? "bad" : ""}">${fmtDia(t.prazo)}</span><span>${esc(t.titulo)}</span><span class="text-ink/70 text-sm">· ${esc(t.responsavel || "")}</span></li>`).join("")}</ul>` : '<p class="text-ink/70">Nenhuma tarefa com prazo.</p>'}<a class="underline text-brand-dark text-sm mt-3 inline-block" href="#/tarefas">Abrir tarefas</a></div>`;
+    },
+    async implantacao() {
+      const tar = await D.tarefas(); if (!tar) return ERR;
+      const impl = tar.filter((t) => t.tipo === "tarefa"), ok = impl.filter((t) => t.status === "concluido").length, pct = impl.length ? Math.round((ok / impl.length) * 100) : 0;
+      return `<div class="card mb-4"><h2 class="h2 mb-2">Implantação</h2><div class="h-3 rounded-full bg-ink/10 overflow-hidden"><div class="h-full bg-brand" style="width:${pct}%"></div></div><p class="text-sm text-ink/70 mt-2">${pct}% concluído (${ok} de ${impl.length} tarefas)</p></div>`;
+    },
+    async prejuizos() {
+      const s = await L("prej", async () => (await getDocs(query(collection(db, "prejuizos"), where("status", "==", "novo")))).docs.map((d) => d.data())); if (!s) return ERR;
+      const n = s.filter((p) => !p.sem).length;
+      return grade(`<a class="card block" href="#/rotinas" data-go="rotinas:prej"><div class="text-ink/70 text-sm">Prejuízos novos para ver</div><div class="num mt-1">${n}</div><div class="text-xs text-ink/70 mt-1">${n ? "toque para abrir" : "nenhum"}</div></a>`);
+    },
+    async caixa() {
+      const [lan, c, ent] = await Promise.all([pegar("lancamentos"), L("cfg", async () => { const x = await getDoc(doc(db, "config", "geral")); return x.exists() ? x.data() : {}; }), L("ent", () => carregarEntradas())]); if (!lan) return ERR;
+      const rs = resumo([...lan, ...(ent || [])], (c || {}).caixaInicial || 0);
+      return grade(kpi("Saldo em caixa", brl(rs.caixa)) + kpi("Emprestado pelos sócios", brl(rs.devedorTotal), "saldo a devolver"));
+    },
+    async vendas() {
+      const s = await L("fech", async () => (await getDocs(query(collection(db, "fechamentos"), orderBy("data", "desc"), limit(3)))).docs.map((d) => d.data())); if (!s) return ERR;
+      const f = s.find((x) => x.status !== "reaberto"); if (!f) return grade(kpi("Vendas do último fechamento", "—", "nenhum dia fechado ainda"));
+      return grade(kpi(`Vendas em ${fmtDia(f.data)}`, brl(f.totalBruto), `líquido ${brl(f.totalLiquido)}`) + kpi("Diferença no caixa", brl(f.diferenca), f.diferenca ? "veja as observações" : "conferiu"));
+    },
+    async contas() {
+      const s = await L("contas", async () => (await getDocs(query(collection(db, "contas"), where("vencimento", "<=", somaDias(hoje, 7))))).docs.map((d) => d.data())); if (!s) return ERR;
+      const ab = s.filter((c) => c.status !== "paga"), venc = ab.filter((c) => c.vencimento < hoje), prox = ab.filter((c) => c.vencimento >= hoje);
+      return grade(`<a class="card block" href="#/contas"><div class="text-ink/70 text-sm">Contas vencidas</div><div class="num mt-1">${venc.length}</div><div class="text-xs text-ink/70 mt-1">${venc.length ? brl(venc.reduce((t, c) => t + c.valor, 0)) : "nenhuma"}</div></a>` + kpi("A vencer em 7 dias", prox.length, prox.length ? brl(prox.reduce((t, c) => t + c.valor, 0)) : "nenhuma"));
+    },
+    async reembolsos() { const r = await pegar("reembolsos"); if (!r) return ERR; return grade(kpi("Reembolsos em aberto", r.filter((x) => x.status === "pendente" || x.status === "aprovado").length, "aguardando aprovação ou pagamento")); },
+    async orcamentos() {
+      const [forn, orc] = await Promise.all([pegar("fornecedores"), pegar("orcamentos")]); if (!forn || !orc) return ERR;
+      const g = new Map(); orc.forEach((o) => { const k = String(o.item || "").trim().toLowerCase(); if (!g.has(k)) g.set(k, []); g.get(k).push(o); });
+      return grade(kpi("Fornecedores", forn.length) + kpi("Orçamentos sem escolha", [...g.values()].filter((x) => !x.some((o) => o.escolhido)).length, "itens aguardando decisão") + kpi("Total dos orçamentos escolhidos", brl(orc.filter((o) => o.escolhido).reduce((s, o) => s + o.valor, 0))));
+    },
+    async patrimonio() { const p = await pegar("patrimonio"); if (!p) return ERR; return grade(kpi("Patrimônio (valor atribuído)", brl(p.reduce((t, b) => t + b.valorAtribuido * b.quantidade, 0)), `${p.length} bens no inventário`)); }
+  };
+
+  // ---- tela ----
+  el.innerHTML = `<div id="raiz"><div class="card mb-4 flex flex-wrap items-center gap-3"><div class="flex-1"><h2 class="h2">Olá, ${esc(perfil.nome.split(" ")[0])}!</h2>
+      <p class="text-ink/70 mt-1">Você entrou como <b>${esc(PAPEIS[perfil.papel] || perfil.papel)}</b>.</p></div><button class="btn-alt" data-pers="abrir">Personalizar</button></div>
+    <div id="avisos"></div><div id="atalhos"></div><div id="blocos"></div>
+    <dialog id="dPers"><div id="persCorpo" style="min-width:min(92vw,34rem)"></div></dialog></div>`;
+  const raiz = el.querySelector("#raiz"), dPers = raiz.querySelector("#dPers");
+
+  function pintarAtalhos() {
+    raiz.querySelector("#atalhos").innerHTML = cfg.atalhos.length ? `<div class="grid gap-3 grid-cols-2 md:grid-cols-3 lg:grid-cols-4 mb-5">${cfg.atalhos.map((k) => { const a = ATALHOS[k];
+      return `<a class="card block" href="#/${a.rota}" data-go="${a.rota}:${a.aba || ""}" style="border-left:8px solid var(--orange);min-height:96px"><div class="h2" style="line-height:1.15">${esc(a.nome)}</div><div class="text-xs text-ink/70 mt-1">${esc(a.dica)}</div></a>`; }).join("")}</div>`
+      : '<div class="card mb-5 text-ink/70">Nenhum atalho escolhido. Toque em Personalizar.</div>';
   }
-
-  el.innerHTML = topo + `<p class="text-ink/70">Carregando indicadores…</p>`;
-  const pegar = async (n) => (await getDocs(collection(db, n))).docs.map((d) => ({ id: d.id, ...d.data() }));
-  let tar = [], forn = [], orc = [], pat = [], lan = [], reemb = [], cfg = {}, ins = [], lot = [];
-  try {
-    [tar, forn, orc, pat, lan, reemb, ins, lot] = await Promise.all([tarefasDe(perfil), admin ? pegar("fornecedores") : [], admin ? pegar("orcamentos") : [], admin ? pegar("patrimonio") : [], admin ? pegar("lancamentos") : [], admin ? pegar("reembolsos") : [], pegar("insumos"),
-      getDocs(query(collection(db, "lotes"), where("qtdAtual", ">", 0))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))]);
-    if (admin) { const c = await getDoc(doc(db, "config", "geral")); cfg = c.exists() ? c.data() : {}; lan = [...lan, ...(await carregarEntradas())]; }
-  } catch (e) {
-    console.error(e);
-    el.innerHTML = topo + `<div class="card">Não foi possível carregar os indicadores.</div>`;
-    return;
+  async function pintarBlocos() {
+    const alvo = raiz.querySelector("#blocos"); alvo.innerHTML = cfg.blocos.length ? '<p class="text-ink/70">Carregando…</p>' : "";
+    const html = await Promise.all(cfg.blocos.map((k) => BL[k]().catch((e) => { console.error(e); return ERR; })));
+    if (raiz.isConnected) alvo.innerHTML = html.join("");
   }
-
-  const hoje = hojeISO();
-  const baixos = ins.filter((i) => i.ativo !== false && estoqueDe(lot, i.id) < i.estoqueMinimo).length;
-  const vencendo = lot.filter((l) => l.validade && diasAte(l.validade) <= 7).length;
-  const abertas = tar.filter((t) => t.status !== "concluido");
-  const atrasadas = abertas.filter((t) => t.prazo && t.prazo < hoje);
-  const andamento = tar.filter((t) => t.status === "andamento");
-  const melhorias = abertas.filter((t) => t.tipo === "melhoria");
-  const impl = tar.filter((t) => t.tipo === "tarefa");
-  const pct = impl.length ? Math.round((impl.filter((t) => t.status === "concluido").length / impl.length) * 100) : 0;
-  const proximas = abertas.filter((t) => t.prazo).sort((a, b) => a.prazo.localeCompare(b.prazo)).slice(0, 6);
-
-  let extra = "";
-  if (admin) {
-    const grupos = new Map();
-    orc.forEach((o) => { const k = o.item.trim().toLowerCase(); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(o); });
-    const pend = [...grupos.values()].filter((g) => !g.some((o) => o.escolhido)).length;
-    const total = orc.filter((o) => o.escolhido).reduce((s, o) => s + o.valor, 0);
-    const rs = resumo(lan, cfg.caixaInicial || 0);
-    extra = kpi("Saldo em caixa", brl(rs.caixa)) +
-            kpi("Emprestado pelos sócios", brl(rs.devedorTotal), "saldo a devolver") +
-            kpi("Reembolsos em aberto", reemb.filter((r) => r.status === "pendente" || r.status === "aprovado").length, "aguardando aprovação ou pagamento") +
-            kpi("Fornecedores", forn.length) + kpi("Orçamentos sem escolha", pend, "itens aguardando decisão") +
-            kpi("Total dos orçamentos escolhidos", brl(total)) +
-            kpi("Patrimônio (valor atribuído)", brl(pat.reduce((t, b) => t + b.valorAtribuido * b.quantidade, 0)), `${pat.length} bens no inventário`);
+  async function pintarAvisos() {
+    const [al, n] = await Promise.all([alertasPendentes(perfil), recebPendentes(perfil)]);
+    const a = raiz.querySelector("#avisos"); if (!a) return;
+    a.innerHTML = htmlAlertas(al) + avisoReceb(n); ligarAlertas(raiz, perfil);
   }
+  pintarAtalhos(); pintarAvisos(); pintarBlocos();
 
-  const alGer = admin ? [] : await alertasPendentes(perfil), nRec = await recebPendentes(perfil);
-  el.innerHTML = topo + (admin ? "" : htmlAlertas(alGer)) + avisoReceb(nRec) + `
-    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mb-4">
-      ${kpi("Estoque abaixo do mínimo", baixos, baixos ? "veja em Estoque" : "tudo certo")}
-      ${kpi("Lotes vencendo (7 dias)", vencendo, vencendo ? "use primeiro (PEPS)" : "nenhum")}
-      ${kpi("Tarefas em aberto", abertas.length)}
-      ${kpi("Em andamento", andamento.length)}
-      ${kpi("Atrasadas", atrasadas.length, atrasadas.length ? "passaram do prazo" : "tudo em dia")}
-      ${kpi("Pontos a melhorar", melhorias.length, "em aberto")}
-      ${extra}
-    </div>
-    <div class="grid gap-4 lg:grid-cols-2">
-      <div class="card"><h2 class="h2 mb-2">Implantação</h2>
-        <div class="h-3 rounded-full bg-ink/10 overflow-hidden"><div class="h-full bg-brand" style="width:${pct}%"></div></div>
-        <p class="text-sm text-ink/70 mt-2">${pct}% concluído (${impl.filter((t) => t.status === "concluido").length} de ${impl.length} tarefas)</p>
-      </div>
-      <div class="card"><h2 class="h2 mb-2">Próximos prazos</h2>
-        ${proximas.length ? `<ul class="space-y-1">${proximas.map((t) => `<li class="flex gap-3">
-          <span class="tag ${t.prazo < hoje ? "bad" : ""}">${fmtDia(t.prazo)}</span><span>${esc(t.titulo)}</span>
-          <span class="text-ink/70 text-sm">· ${esc(t.responsavel)}</span></li>`).join("")}</ul>`
-          : '<p class="text-ink/70">Nenhuma tarefa com prazo.</p>'}
-        <a class="underline text-brand-dark text-sm mt-3 inline-block" href="#/tarefas">Abrir tarefas</a>
-      </div>
-    </div>
-`;
-  ligarAlertas(el, perfil);
+  // atalho com aba: avisa o módulo de destino qual aba abrir
+  raiz.addEventListener("click", (e) => {
+    const a = e.target.closest("[data-go]"); if (a) { const [r, ab] = a.dataset.go.split(":"); try { if (ab) sessionStorage.setItem("alt_aba", `${r}:${ab}`); } catch (er) { /* sem storage */ } return; }
+    const p = e.target.closest("[data-pers]"); if (!p) return;
+    const q = p.dataset.pers;
+    if (q === "abrir") { ed.at = listaParaEditar(cfg.atalhos, ATALHOS, ctx); ed.bl = listaParaEditar(cfg.blocos, BLOCOS, ctx); pintarEditor(); dPers.showModal(); }
+    else if (q === "fechar") dPers.close();
+    else if (q === "salvar") salvar(false);
+    else if (q === "padrao") salvar(true);
+    else if (q === "sobe" || q === "desce") { const g = p.dataset.g, i = Number(p.dataset.i); ed[g] = mover(ed[g], i, q === "sobe" ? -1 : 1); pintarEditor(); }
+  });
+  raiz.addEventListener("change", (e) => { const c = e.target.closest("[data-chk]"); if (c) { ed[c.dataset.g][Number(c.dataset.i)].on = c.checked; } });
+
+  const ed = { at: [], bl: [] };
+  function linhas(g, cat) {
+    return ed[g].map((x, i) => `<div class="flex items-center gap-2 py-1 border-b border-ink/10"><label class="flex items-center gap-3 flex-1" style="font-size:1rem;color:inherit"><input type="checkbox" data-chk data-g="${g}" data-i="${i}" ${x.on ? "checked" : ""}> ${esc(cat[x.id].nome)}</label>
+      ${x.on ? `<button type="button" class="btn-alt" style="min-height:40px;padding:0 12px" data-pers="sobe" data-g="${g}" data-i="${i}" aria-label="Subir">↑</button><button type="button" class="btn-alt" style="min-height:40px;padding:0 12px" data-pers="desce" data-g="${g}" data-i="${i}" aria-label="Descer">↓</button>` : ""}</div>`).join("");
+  }
+  function pintarEditor() {
+    raiz.querySelector("#persCorpo").innerHTML = `<h2 class="h2 mb-1">Personalizar tela inicial</h2><p class="text-sm text-ink/70 mb-3">Marque o que quer ver e use as setas para mudar a ordem. Vale só para você.</p>
+      <h3 class="font-semibold mt-3">Atalhos (botões grandes)</h3>${linhas("at", ATALHOS)}<h3 class="font-semibold mt-4">Blocos de informação</h3>${ed.bl.length ? linhas("bl", BLOCOS) : '<p class="text-sm text-ink/70">Nenhum bloco disponível para o seu perfil.</p>'}
+      <div class="flex flex-wrap gap-3 justify-end mt-5"><button type="button" class="btn-alt" data-pers="padrao">Voltar ao padrão</button><button type="button" class="btn-alt" data-pers="fechar">Cancelar</button><button type="button" class="btn" data-pers="salvar">Salvar</button></div>`;
+  }
+  async function salvar(padrao) {
+    const novo = padrao ? null : { atalhos: escolhidosDe(ed.at), blocos: escolhidosDe(ed.bl) };
+    gravarLocal(uid, novo);
+    if (navigator.onLine) { try { if (novo) await setDoc(doc(db, "preferencias", uid), novo); else await deleteDoc(doc(db, "preferencias", uid)); } catch (e) { console.error(e); toast("Salvo só neste aparelho (não foi possível salvar na nuvem)."); } }
+    else toast("Sem internet: salvo só neste aparelho.");
+    cfg = aplicarConfig(novo, ctx); dPers.close(); pintarAtalhos(); pintarBlocos();
+  }
 }

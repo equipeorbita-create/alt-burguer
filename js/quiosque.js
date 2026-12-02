@@ -1,6 +1,6 @@
-// Tablet de ponto na entrada: nome + senha + reconhecimento facial + foto de evidência em cada batida.
-// A senha é conferida pelo Firebase (o tablet entra por instantes com a conta da própria pessoa) e o rosto é
-// comparado, no próprio tablet, com o modelo guardado em "biometria/{uid}" (que só a própria pessoa consegue ler).
+// Tablet de ponto na entrada: toque no nome -> reconhecimento facial na hora (sem senha) -> registrar, com foto de evidência.
+// Quem ainda não tem rosto cadastrado, ou não é reconhecido, digita a senha (conferida pelo Firebase: o tablet entra por instantes
+// com a conta da própria pessoa). O rosto é comparado no próprio tablet com o modelo "biometria/{uid}", que a conta do tablet pode ler.
 import { observarSessao, sair, traduzErro } from "./auth.js";
 import { db, firebaseConfig } from "./firebase.js";
 import { esc } from "./util.js";
@@ -66,9 +66,22 @@ function inicio() {
   tela.innerHTML = equipe.length ? `<h2 class="text-3xl mb-4" style="font-family:var(--display);letter-spacing:.04em">TOQUE NO SEU NOME PARA BATER O PONTO</h2>
     <div class="grid gap-4 grid-cols-2 md:grid-cols-3">${equipe.map((m) => `<button class="k-nome" data-uid="${m.uid}">${esc(m.nome)}</button>`).join("")}</div>` : '<p class="text-xl">Nenhum funcionário ativo cadastrado.</p>';
 }
-tela.addEventListener("click", (e) => { const b = e.target.closest("[data-uid]"); if (b) pedirSenha(equipe.find((m) => m.uid === b.dataset.uid)); });
+tela.addEventListener("click", (e) => { const b = e.target.closest("[data-uid]"); if (b) aoEscolher(equipe.find((m) => m.uid === b.dataset.uid)).catch((err) => { console.error(err); aviso(traduzErro(err)); inicio(); }); });
 
-function pedirSenha(m) {
+// Já tem rosto cadastrado? Abre a câmera direto. Sem rosto cadastrado (ou se algo falhar), pede a senha.
+async function aoEscolher(m) {
+  let modelo = null;
+  try { const s = await getDoc(doc(db, "biometria", m.uid)); if (s.exists() && validoModelo(s.data().descritor)) modelo = s.data().descritor; } catch (e) { console.warn("sem leitura do modelo; usando senha", e); }
+  if (!modelo) return pedirSenha(m);
+  const v = await passoVerificar(m, modelo);
+  if (!v) return inicio();
+  if (v.metodo === "senha") return pedirSenha(m, v);          // não reconheceu / sem câmera: segue com a senha (registro marcado)
+  const rs = await getDocs(query(collection(db, "ponto", m.uid, "registros"), orderBy("em", "desc"), limit(10)));
+  sessao = { f: db, app: null, auth: null };                   // grava com a conta do tablet (as regras exigem modelo de rosto cadastrado)
+  acoes(m, rs.docs.map((d) => { const x = d.data(); return { tipo: x.tipo, ms: x.em.toMillis() }; }), v);
+}
+
+function pedirSenha(m, previo = null) {
   const er = erros.get(m.uid);
   if (er && er.ate > Date.now()) return aviso(`Muitas tentativas erradas. Aguarde ${Math.ceil((er.ate - Date.now()) / 1000)} segundos.`);
   dlg.innerHTML = `<form id="fs" class="space-y-4" style="min-width:min(90vw,26rem)"><h2 class="h2 text-center">${esc(m.nome)}</h2>
@@ -80,7 +93,7 @@ function pedirSenha(m) {
   $("fs").onsubmit = async (ev) => {
     ev.preventDefault();
     const btn = ev.target.querySelector(".k-acao:not(.sec)"); btn.disabled = true; $("msg").textContent = "Conferindo…";
-    try { await entrar(m, $("senha").value); }
+    try { await entrar(m, $("senha").value, previo); }
     catch (err) {
       const e2 = erros.get(m.uid) || { n: 0, ate: 0 }; e2.n++; if (e2.n >= 5) { e2.ate = Date.now() + 60000; e2.n = 0; } erros.set(m.uid, e2);
       $("msg").textContent = traduzErro(err); btn.disabled = false; $("senha").value = ""; $("senha").focus();
@@ -88,9 +101,9 @@ function pedirSenha(m) {
   };
 }
 
-function fechaSessao() { if (!sessao) return; const s = sessao; sessao = null; signOut(s.auth).catch(() => {}).finally(() => deleteApp(s.app).catch(() => {})); }
+function fechaSessao() { if (!sessao) return; const s = sessao; sessao = null; if (!s.app) return; signOut(s.auth).catch(() => {}).finally(() => deleteApp(s.app).catch(() => {})); }
 
-async function entrar(m, senha) {
+async function entrar(m, senha, previo = null) {
   const app = initializeApp(firebaseConfig, "k" + Date.now()), auth = getAuth(app);
   try { const cred = await signInWithEmailAndPassword(auth, m.email, senha); if (cred.user.uid !== m.uid) throw new Error("outro usuario"); }
   catch (e) { deleteApp(app).catch(() => {}); throw e; }
@@ -99,7 +112,7 @@ async function entrar(m, senha) {
   const [bio, rs] = await Promise.all([getDoc(doc(f, "biometria", m.uid)), getDocs(query(collection(f, "ponto", m.uid, "registros"), orderBy("em", "desc"), limit(10)))]);
   const regs = rs.docs.map((d) => { const x = d.data(); return { tipo: x.tipo, ms: x.em.toMillis() }; });
   dlg.close();
-  const verif = bio.exists() && validoModelo(bio.data().descritor) ? await passoVerificar(m, bio.data().descritor) : await passoCadastrar(m);
+  const verif = previo || (bio.exists() && validoModelo(bio.data().descritor) ? await passoVerificar(m, bio.data().descritor, true) : await passoCadastrar(m));
   if (!verif) return inicio();
   acoes(m, regs, verif);
 }
@@ -114,7 +127,7 @@ function pergunta(html, botoes) {
 const semFacial = (quadroUltimo, dist) => ({ metodo: "senha", dist, quadro: quadroUltimo });
 
 // ---------- verificar o rosto de quem já cadastrou ----------
-async function passoVerificar(m, modelo) {
+async function passoVerificar(m, modelo, comSenha = false) {
   for (;;) {
     let f; try { f = await carregarModelos(); } catch (e) { console.error(e); return decisaoSemCamera(m, "Não foi possível carregar o reconhecimento facial (internet?)."); }
     tela.innerHTML = `<h2 class="text-3xl mb-3" style="font-family:var(--display)">${esc(m.nome.toUpperCase())}, OLHE PARA A CÂMERA</h2><div id="cam"></div><p id="camMsg" class="text-xl mt-3">Procurando o rosto…</p><button id="soSenha" class="mt-4 underline">Não consigo / continuar só com a senha</button>`;
@@ -125,7 +138,7 @@ async function passoVerificar(m, modelo) {
       const r = await lerRosto(f, cam.v);
       if (r) {
         const d = distancia(r.d, modelo); ultimo = quadro(cam.v); if (melhor === null || d < melhor) melhor = d;
-        if (d < LIMIAR) { cam.parar(); return { metodo: "facial+senha", dist: d, quadro: ultimo }; }
+        if (d < LIMIAR) { cam.parar(); return { metodo: comSenha ? "facial+senha" : "facial", dist: d, quadro: ultimo }; }
         $("camMsg").textContent = "Ainda não reconheci. Aproxime o rosto e olhe de frente.";
       }
       await dorme(450);

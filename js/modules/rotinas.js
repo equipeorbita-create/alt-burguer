@@ -18,6 +18,7 @@ const MODELOS = {
   auditoria: { nome: "Auditoria de estoque (a cada 15 dias)", tipo: "intervalo", cada: 15, itens: ["[foto] Foto das geladeiras e do congelador", "[foto] Foto do estoque seco (prateleiras)", "Conferir as validades e separar o que vence em até 7 dias", "Fazer a contagem no sistema (Estoque > Contagem)"] }
 };
 
+import { abaInicial } from "../core/inicio-config.js";
 import { filaAdd } from "../core/fila-dados.js";
 
 export async function render(el, { perfil }) {
@@ -55,6 +56,7 @@ export async function render(el, { perfil }) {
 
   const minhas = () => rotinas.filter((r) => paraMim(r, perfil));
   const dueHoje = (r) => statusRotina(r, hoje, ultimas[r.id] || null);
+  aba = abaInicial("rotinas", ABAS.map((x) => x[0]), aba);
   function montar() {
     raiz.querySelector("#abas").innerHTML = ABAS.map(([k, l]) => `<button class="btn-alt ${aba === k ? "on" : ""}" data-aba="${k}">${l}</button>`).join("");
     raiz.querySelector("#acoes").innerHTML = aba === "cad" ? '<button class="btn" data-act="novaRot">Nova rotina</button>' : "";
