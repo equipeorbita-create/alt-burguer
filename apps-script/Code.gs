@@ -7,11 +7,15 @@ const API_KEY = 'COLE_AQUI_A_apiKey_DO_FIREBASE';      // a mesma de js/firebase
 const PROJECT_ID = 'COLE_AQUI_O_projectId_DO_FIREBASE'; // o mesmo de js/firebase-config.js
 const PASTA_RAIZ = 'ALT BURGUER - Fotos';
 const MAX_BYTES = 8 * 1024 * 1024;
+// Fase 11A: leitura de nota fiscal com IA (Google Gemini, plano gratuito). A chave NÃO fica aqui: veja o guia (Propriedades do script > GEMINI_KEY).
+const MODELO_IA = 'gemini-2.5-flash';   // se o Google trocar o nome do modelo, altere aqui
 
 function doPost(e) {
   try {
     const d = JSON.parse(e.postData.contents);
-    if (!usuarioAutorizado(d.token)) return saida({ ok: false, erro: 'nao_autorizado' });
+    const usr = usuarioDe(d.token);
+    if (!usr || usr.ativo !== true) return saida({ ok: false, erro: 'nao_autorizado' });
+    if (d.acao === 'ler_nota') return saida(usr.papel === 'admin' ? lerNota(d) : { ok: false, erro: 'so_socios' });
     const bytes = Utilities.base64Decode(d.dados || '');
     if (!bytes.length || bytes.length > MAX_BYTES) return saida({ ok: false, erro: 'tamanho_invalido' });
     const nome = (limpa(d.nome) || 'foto') + '.jpg';
@@ -23,19 +27,43 @@ function doPost(e) {
   }
 }
 
-// Só aceita quem está logado no sistema E tem cadastro ativo (usa as mesmas regras do Firebase)
-function usuarioAutorizado(token) {
-  if (!token) return false;
+// Só aceita quem está logado no sistema E tem cadastro ativo (usa as mesmas regras do Firebase). Devolve {ativo, papel} ou null.
+function usuarioDe(token) {
+  if (!token) return null;
   const r = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + API_KEY,
     { method: 'post', contentType: 'application/json', payload: JSON.stringify({ idToken: token }), muteHttpExceptions: true });
-  if (r.getResponseCode() !== 200) return false;
+  if (r.getResponseCode() !== 200) return null;
   const u = (JSON.parse(r.getContentText()).users || [])[0];
-  if (!u) return false;
+  if (!u) return null;
   const f = UrlFetchApp.fetch('https://firestore.googleapis.com/v1/projects/' + PROJECT_ID + '/databases/(default)/documents/usuarios/' + u.localId,
     { headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true });
-  if (f.getResponseCode() !== 200) return false;
+  if (f.getResponseCode() !== 200) return null;
   const campos = JSON.parse(f.getContentText()).fields || {};
-  return !!(campos.ativo && campos.ativo.booleanValue === true);
+  return { ativo: !!(campos.ativo && campos.ativo.booleanValue === true), papel: campos.papel ? campos.papel.stringValue : '' };
+}
+
+const PROMPT_NOTA = `Você lê notas fiscais e cupons de compra brasileiros (foto ou PDF). Responda SOMENTE com um JSON, sem texto extra, neste formato:
+{"emitente":"nome do fornecedor","cnpj":"só dígitos ou vazio","numero":"número da nota ou vazio","data":"AAAA-MM-DD ou vazio","total":0.00,
+"itens":[{"codigo":"código do fornecedor ou vazio","ean":"código de barras só dígitos ou vazio","descricao":"nome do produto","unidade":"UN, KG, L, CX, PCT...","quantidade":0,"valor_unitario":0.00,"valor_total":0.00,"desconto":0.00}]}
+Regras: use ponto como separador decimal; não invente nada que não esteja legível (deixe vazio ou 0); não some itens que não existem; inclua todos os itens da lista.`;
+
+// Manda a foto/PDF da nota para o Gemini e devolve o texto (JSON) que ele respondeu. Só sócios.
+function lerNota(d) {
+  const chave = PropertiesService.getScriptProperties().getProperty('GEMINI_KEY');
+  if (!chave) return { ok: false, erro: 'ia_nao_configurada' };
+  const mime = String(d.mime || '');
+  if (['image/jpeg', 'image/png', 'application/pdf'].indexOf(mime) < 0) return { ok: false, erro: 'tipo_invalido' };
+  if (!d.dados || d.dados.length > MAX_BYTES * 1.4) return { ok: false, erro: 'tamanho_invalido' };
+  const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODELO_IA + ':generateContent', {
+    method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': chave }, muteHttpExceptions: true,
+    payload: JSON.stringify({ contents: [{ parts: [{ text: PROMPT_NOTA }, { inline_data: { mime_type: mime, data: d.dados } }] }],
+      generationConfig: { temperature: 0, responseMimeType: 'application/json' } })
+  });
+  const cod = r.getResponseCode();
+  if (cod === 429) return { ok: false, erro: 'limite' };
+  if (cod !== 200) return { ok: false, erro: 'ia_falhou_' + cod };
+  const j = JSON.parse(r.getContentText()), partes = (((j.candidates || [])[0] || {}).content || {}).parts || [];
+  return { ok: true, texto: partes.map(function (p) { return p.text || ''; }).join('') };
 }
 
 function pastaDe(sub) {

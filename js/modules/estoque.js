@@ -5,7 +5,9 @@ import { r2, carregarSocios } from "../core/financas.js";
 import { r3, estoqueDe, ordemPEPS, baixarPEPS, ajustarContagem, parseQtd, numero, diasAte, MOTIVOS } from "../core/estoque.js";
 import { lerCodigo } from "../core/scanner.js";
 import { parseNFe, sugerirInsumo, embalagensDe, valorDaLinha, chaveForn } from "../core/nfe.js";
-import { tirarEEnviar, MSG_FOTO, driveConfigurado } from "../core/foto.js";
+import { lerNotaComIA } from "../core/ia.js";
+import { MSG_IA } from "../core/nota-ia.js";
+import { prepararFoto, tirarEEnviar, MSG_FOTO, driveConfigurado } from "../core/foto.js";
 import { soDigitos, gtinValido, candidatos, mesmoCodigo, paisGtin, consultarGTIN } from "../core/gtin.js";
 import { parseCSV, validarLinhas, MODELO_CSV } from "../core/importar.js";
 import { qrSvg, imprimirEtiquetas, htmlEtiqueta } from "../core/etiquetas.js";
@@ -284,7 +286,7 @@ export async function render(el, { perfil }) {
 
   // ===== Compra rápida (só sócios) =====
   const mCompra = () => `<div class="card" style="max-width:44rem">
-    <div class="flex flex-wrap gap-3 mb-4"><button class="btn-alt" data-act="xml">Importar XML da nota (NF-e)</button><input id="xmlarq" type="file" accept=".xml,text/xml" class="hidden"></div><div id="nfinfo" class="mb-3"></div>
+    <div class="flex flex-wrap gap-3 mb-4"><button class="btn-alt" data-act="xml">Importar XML da nota (NF-e)</button><button class="btn-alt" data-act="ia">Ler nota com IA (foto ou PDF)</button><input id="xmlarq" type="file" accept=".xml,text/xml" class="hidden"><input id="iaarq" type="file" accept="image/*,application/pdf" class="hidden"></div><div id="nfinfo" class="mb-3"></div>
     <p class="text-ink/70 mb-4">Lance a compra do dia. Ao salvar: o estoque sobe (com a validade de cada lote), o custo dos insumos é atualizado e, se marcado, a despesa vai para o Financeiro.</p>
     <div class="grid grid-cols-2 gap-4">
       <label>Data<input id="cdata" type="date" class="input" value="${compra.data}"></label>
@@ -299,7 +301,7 @@ export async function render(el, { perfil }) {
     <button class="btn w-full mt-3" data-act="salvarcompra">Salvar compra</button></div>`;
 
   function aCompra() {
-    raiz.querySelector("#nfinfo").innerHTML = compra.nfe ? `<p class="text-sm"><span class="tag ok">Nota ${esc(compra.nfe.numero)}</span> ${esc(compra.nfe.emitente)} · total da nota ${brl(compra.nfe.total)}. Confira cada item abaixo e escolha o insumo dos que não casaram.</p>` : "";
+    raiz.querySelector("#nfinfo").innerHTML = compra.nfe ? `<p class="text-sm"><span class="tag ok">Nota ${esc(compra.nfe.numero)}</span>${compra.nfe.fonte === "ia" ? ' <span class="tag bad">lida por IA: confira cada valor</span>' : ""} ${esc(compra.nfe.emitente)} · total da nota ${brl(compra.nfe.total)}. Confira cada item abaixo e escolha o insumo dos que não casaram.</p>` : "";
     const c = raiz.querySelector("#citens");
     c.innerHTML = compra.itens.map((it, n) => `<div class="card mb-4" data-n="${n}">
       <label>Insumo<select data-ci="${n}" data-k="insumoId" class="input">${opcoes(ativos(), it.insumoId)}</select></label>
@@ -373,8 +375,12 @@ export async function render(el, { perfil }) {
       const s = await getDocs(query(collection(db, "compras"), where("nfe.chave", "==", nf.chave)));
       if (!s.empty && !confirm(`Esta nota (nº ${nf.numero}) já foi lançada em ${fmtDia(s.docs[0].data().data)}. Importar de novo mesmo assim?`)) return;
     }
+    aplicarNota(nf, "xml");
+  }
+  // Transforma a nota lida (XML ou IA) em itens da compra. Nada é salvo até o sócio conferir e clicar em Salvar.
+  function aplicarNota(nf, fonte, avisos = []) {
     compra.data = nf.emissao || compra.data; compra.local = nf.emitente || compra.local;
-    compra.nfe = { chave: nf.chave, numero: nf.numero, serie: nf.serie, emitente: nf.emitente, cnpj: nf.cnpj, total: nf.total };
+    compra.nfe = { chave: nf.chave, numero: nf.numero, serie: nf.serie, emitente: nf.emitente, cnpj: nf.cnpj, total: nf.total, fonte };
     compra.itens = nf.itens.map((it) => {
       const sg = sugerirInsumo(it, ativos(), nf.cnpj), ins = sg.insumo, q = ins ? embalagensDe(it, ins) : { emb: it.qCom };
       return { insumoId: ins?.id || "", emb: num(q.emb), valor: num(valorDaLinha(it)), validade: "", nf: { ...it, cnpj: nf.cnpj, motivo: sg.motivo } };
@@ -382,6 +388,25 @@ export async function render(el, { perfil }) {
     montar();
     const sem = compra.itens.filter((x) => !x.insumoId).length;
     toast(`Nota importada: ${nf.itens.length} itens${sem ? `, ${sem} sem insumo definido` : ""}. Confira e salve.`);
+    if (avisos.length) setTimeout(() => alert("Atenção:\n\n" + avisos.join("\n")), 300);
+  }
+  // Foto ou PDF da nota lido pela IA (Gemini). Os valores lidos podem ter erro: o sócio sempre confere antes de salvar.
+  async function lerNotaIA(arq) {
+    if (!arq) return;
+    const pdf = arq.type === "application/pdf";
+    if (pdf && arq.size > 6 * 1024 * 1024) return toast("O PDF é grande demais (máximo 6 MB). Use uma foto ou o XML.");
+    const info = raiz.querySelector("#nfinfo"); info.innerHTML = '<p class="text-sm"><span class="tag">Lendo a nota com IA... pode levar até 30 segundos</span></p>';
+    try {
+      const blob = pdf ? arq : await prepararFoto(arq, { maxLado: 2000, qualidade: 0.88 });
+      const { nf, avisos } = await lerNotaComIA(blob, pdf ? "application/pdf" : "image/jpeg");
+      if (nf.numero && nf.cnpj) {
+        const s = await getDocs(query(collection(db, "compras"), where("nfe.numero", "==", nf.numero)));
+        const dup = s.docs.find((d) => d.data().nfe?.cnpj === nf.cnpj);
+        if (dup && !confirm(`Parece que esta nota (nº ${nf.numero}) já foi lançada em ${fmtDia(dup.data().data)}. Importar de novo mesmo assim?`)) { info.innerHTML = ""; return; }
+      }
+      aplicarNota(nf, "ia", avisos);
+      auditar(perfil, "nota_lida_por_ia", `${nf.emitente || "nota"}: ${nf.itens.length} itens`).catch(() => {});
+    } catch (e) { info.innerHTML = ""; toast(MSG_IA[e.message] || MSG_FOTO[e.message] || traduzErro(e)); }
   }
 
   // ===== Recebimentos: conferência do que chegou =====
@@ -576,6 +601,7 @@ export async function render(el, { perfil }) {
       else if (a === "remitem") { compra.itens.splice(Number(b.dataset.n), 1); aCompra(); }
       else if (a === "lerc") await aplicarCodigo("compra");
       else if (a === "xml") raiz.querySelector("#xmlarq").click();
+      else if (a === "ia") raiz.querySelector("#iaarq").click();
       else if (a === "conferir") abrirConferencia(recebs.find((x) => x.id === b.dataset.id));
       else if (a === "ler") await aplicarCodigo(b.dataset.alvo);
       else if (a === "salvarcompra") await salvarCompra();
@@ -603,6 +629,7 @@ export async function render(el, { perfil }) {
     else if (t.id === "ksel") { sel.contagem = t.value; aContagem(); }
     else if (t.id === "csvarq") lerArquivoCSV(t.files[0]).catch(erro);
     else if (t.id === "xmlarq") importarXML(t.files[0]).catch(erro);
+    else if (t.id === "iaarq") { lerNotaIA(t.files[0]).catch(erro); t.value = ""; }
     else if (t.id === "cpago") compra.pagoPor = t.value;
     else if (t.id === "clancar") compra.lancar = t.checked;
     else if (t.dataset.ci !== undefined && t.dataset.k === "insumoId") { compra.itens[Number(t.dataset.ci)].insumoId = t.value; infoItem(Number(t.dataset.ci)); }
