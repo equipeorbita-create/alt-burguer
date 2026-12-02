@@ -91,7 +91,7 @@ observarSessao(async (p) => {
     $("scrim").addEventListener("click", () => menu(false));
     $("bottom").addEventListener("click", (e) => { if (e.target.closest("#mais")) menu(true); });
     observarTabelas();
-    iniciarOffline(); registrarOffline();
+    iniciarOffline(p); registrarOffline();
   }
   rotear();
 });

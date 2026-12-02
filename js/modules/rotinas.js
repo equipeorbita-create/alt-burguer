@@ -18,6 +18,8 @@ const MODELOS = {
   auditoria: { nome: "Auditoria de estoque (a cada 15 dias)", tipo: "intervalo", cada: 15, itens: ["[foto] Foto das geladeiras e do congelador", "[foto] Foto do estoque seco (prateleiras)", "Conferir as validades e separar o que vence em até 7 dias", "Fazer a contagem no sistema (Estoque > Contagem)"] }
 };
 
+import { filaAdd } from "../core/fila-dados.js";
+
 export async function render(el, { perfil }) {
   const uid = perfil.uid, admin = perfil.papel === "admin", operacional = admin || perfil.papel === "gerente", hoje = hojeISO();
   const [pessoas, equipe] = await Promise.all([admin ? carregarUsuariosAtivos() : [], operacional ? carregarEquipe(perfil) : []]);
@@ -81,6 +83,14 @@ export async function render(el, { perfil }) {
 
   async function marcar(r, k) {
     const ref = doc(db, "rotinas_exec", execId(r.id, hoje)), atual = execs[execId(r.id, hoje)]?.itens?.[k] || r.itens[k], feito = !atual.feito;
+    if (!navigator.onLine) {   // sem internet: guarda e envia depois (itens com foto precisam de internet)
+      if (feito && atual.exigeFoto) return toast("Este item exige foto, que só pode ser enviada com internet.");
+      filaAdd(perfil, "rotina_item", { rotinaId: r.id, nome: r.nome, data: hoje, k, feito, itens: r.itens.map((i) => ({ texto: i.texto, exigeFoto: !!i.exigeFoto })) });
+      const id = execId(r.id, hoje), base = execs[id] || { rotinaId: r.id, data: hoje, nome: r.nome, itens: r.itens.map((i) => ({ texto: i.texto, exigeFoto: !!i.exigeFoto, feito: false })) };
+      const itens = base.itens.map((i, n) => (n === k ? { ...i, feito, por: feito ? uid : "", porNome: feito ? perfil.nome : "", em: feito ? new Date().toISOString() : "", foto: "" } : i));
+      execs[id] = { ...base, itens, concluida: itens.every((i) => i.feito) };
+      toast("Sem internet: marcação guardada neste aparelho. Será enviada quando a conexão voltar."); return atualizar();
+    }
     let foto = "";
     if (feito && atual.exigeFoto) {
       if (!driveConfigurado()) { if (!confirm("O envio de fotos ainda não foi configurado. Marcar este item sem foto?")) return; }
@@ -165,6 +175,11 @@ export async function render(el, { perfil }) {
     const d = Object.fromEntries(new FormData(fP)), ins = insumos.find((i) => i.id === d.insumo);
     let baixa = false, qtdTexto = "", qtdVal = 0;
     if (ins && d.qtd.trim()) { const q = parseQtd(d.qtd, ins.unidade); if (q.erro) return toast(q.erro); qtdVal = q.valor; qtdTexto = `${String(q.valor).replace(".", ",")} ${ins.unidade}`; }
+    if (!navigator.onLine) {
+      if (fotoPrej) toast("A foto anexada não poderá ser enviada offline; o relato vai sem foto.");
+      filaAdd(perfil, "prejuizo", { tipo: d.tipo, descricao: d.descricao.trim(), insumoId: ins?.id || "", insumoNome: ins?.nome || "", qtd: qtdVal, qtdTexto, baixa: !!d.baixa });
+      dP.close(); return toast("Sem internet: relato guardado neste aparelho. Será enviado quando a conexão voltar.");
+    }
     if (ins && qtdVal && d.baixa) {
       try {
         const lotes = (await getDocs(query(collection(db, "lotes"), where("insumoId", "==", ins.id)))).docs.map((x) => ({ id: x.id, ...x.data() })).filter((l) => l.qtdAtual > 0);
@@ -216,6 +231,7 @@ export async function render(el, { perfil }) {
       else if (a === "editRot") abrirRot(r);
       else if (a === "delRot" && confirm(`Excluir a rotina "${r.nome}"?`)) { await deleteDoc(doc(db, "rotinas", r.id)); await auditar(perfil, "rotina_excluida", r.nome); }
       else if (a === "novoPrej") abrirPrej();
+      else if (a === "semPrej" && !navigator.onLine) { filaAdd(perfil, "sem_prejuizo", {}); toast("Sem internet: guardado neste aparelho. Será enviado quando a conexão voltar."); }
       else if (a === "semPrej") { await setDoc(doc(db, "prejuizos", `sem_${uid}_${hoje}`), { data: hoje, tipo: "Sem prejuízo", descricao: "Informou que não houve prejuízo", sem: true, status: "visto", reportadoPor: uid, reportadoPorNome: perfil.nome, criadoEm: serverTimestamp() }); toast("Registrado: hoje não houve prejuízo."); }
       else if (a === "vistoPrej") await updateDoc(doc(db, "prejuizos", p.id), { status: "visto", vistoPor: uid, vistoPorNome: perfil.nome });
       else if (a === "valorPrej") { const v = prompt("Valor do prejuízo em R$ (deixe em branco para limpar):", p.valor ? String(p.valor).replace(".", ",") : ""); if (v !== null) { const n = v.trim() ? parseBRL(v) : null; if (n !== null && (isNaN(n) || n < 0)) toast("Valor inválido."); else await updateDoc(doc(db, "prejuizos", p.id), { valor: n }); } }

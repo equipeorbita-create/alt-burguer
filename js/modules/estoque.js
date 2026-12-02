@@ -5,6 +5,7 @@ import { r2, carregarSocios } from "../core/financas.js";
 import { r3, estoqueDe, ordemPEPS, baixarPEPS, ajustarContagem, parseQtd, numero, diasAte, MOTIVOS } from "../core/estoque.js";
 import { lerCodigo } from "../core/scanner.js";
 import { parseNFe, sugerirInsumo, embalagensDe, valorDaLinha, chaveForn } from "../core/nfe.js";
+import { filaAdd } from "../core/fila-dados.js";
 import { lerNotaComIA } from "../core/ia.js";
 import { MSG_IA } from "../core/nota-ia.js";
 import { prepararFoto, tirarEEnviar, MSG_FOTO, driveConfigurado } from "../core/foto.js";
@@ -481,6 +482,12 @@ export async function render(el, { perfil }) {
     const r = parseQtd(raiz.querySelector("#bqtd").value, i.unidade);
     if (r.erro) return toast(r.erro);
     const motivo = raiz.querySelector("#bmot").value;
+    if (!navigator.onLine) {   // sem internet: guarda na fila do aparelho e envia quando voltar (o estoque mostrado pode estar desatualizado)
+      filaAdd(perfil, "baixa", { insumoId: i.id, insumoNome: i.nome, unidade: i.unidade, qtd: r.valor, motivo, obs: raiz.querySelector("#bobs").value.trim() });
+      recentes.unshift({ nome: i.nome, qtd: `−${fq(r.valor, i.unidade)} (aguardando envio)`, hora: new Date().toLocaleTimeString("pt-BR", { timeZone: "America/Fortaleza", hour: "2-digit", minute: "2-digit" }) });
+      recentes = recentes.slice(0, 8); raiz.querySelector("#bqtd").value = ""; raiz.querySelector("#bobs").value = "";
+      toast("Sem internet: saída guardada neste aparelho. Será enviada quando a conexão voltar."); return aBaixa();
+    }
     await baixarPEPS({ insumo: i, qtd: r.valor, tipo: motivo === "descarte" ? "descarte" : "baixa", motivo, obs: raiz.querySelector("#bobs").value.trim(), perfil, lotes });
     recentes.unshift({ nome: i.nome, qtd: `−${fq(r.valor, i.unidade)}`, hora: new Date().toLocaleTimeString("pt-BR", { timeZone: "America/Fortaleza", hour: "2-digit", minute: "2-digit" }) });
     recentes = recentes.slice(0, 8);
