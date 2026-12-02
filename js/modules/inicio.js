@@ -4,8 +4,14 @@ import { resumo } from "../core/financas.js";
 import { carregarEntradas } from "../core/caixa-dados.js";
 import { estoqueDe, diasAte } from "../core/estoque-calc.js";
 import { somaDias } from "../core/rotinas.js";
+import { sugerirCompras, pratosAcima } from "../core/compras-sugeridas.js";
+import { carregarEquipe } from "../core/equipe.js";
+import { agruparTurnos, diaFortaleza } from "../core/ponto.js";
+import { aplicarEdicoes } from "../core/ponto-edicao.js";
+import { analisarDia, msDe } from "../core/escala.js";
+import { montarResumo } from "../core/resumo-dia.js";
 import { ATALHOS, BLOCOS, aplicarConfig, listaParaEditar, mover, escolhidosDe } from "../core/inicio-config.js";
-import { collection, getDocs, doc, getDoc, setDoc, deleteDoc, query, where, orderBy, limit, updateDoc, arrayUnion } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { collection, getDocs, doc, getDoc, setDoc, deleteDoc, query, where, orderBy, limit, updateDoc, arrayUnion, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const kpi = (rotulo, valor, dica = "") =>
   `<div class="card"><div class="text-ink/70 text-sm">${rotulo}</div>
@@ -64,7 +70,44 @@ export async function render(el, { perfil }) {
   };
   const ERR = '<div class="card mb-4 text-ink/70">Não foi possível carregar este bloco.</div>';
 
+  // ---- ponto de um dia (escala + registros + edições dos sócios) ----
+  let equipePonto = null, resumoDia = "hoje", ultimoResumo = "";
+  const analisePonto = (dia) => L("pt_" + dia, async () => {
+    equipePonto = equipePonto || await carregarEquipe(perfil);
+    const [fich, folg, eds] = await Promise.all([pegar("funcionarios"), pegar("folgas"), pegar("ponto_edicoes")]);
+    const de = Timestamp.fromMillis(msDe(dia, "00:00") - 30 * 36e5), ate = Timestamp.fromMillis(msDe(dia, "00:00") + 54 * 36e5), agora = Date.now();
+    return Promise.all(equipePonto.map(async (m) => {
+      const rs = (await getDocs(query(collection(db, "ponto", m.uid, "registros"), where("em", ">=", de), where("em", "<", ate), orderBy("em")))).docs.map((d) => { const x = d.data({ serverTimestamps: "estimate" }); return { id: d.id, ...x, ms: x.em.toMillis() }; });
+      const eds2 = (eds || []).filter((e) => e.uid === m.uid).map((e) => ({ ...e, ms: e.em?.toMillis?.() ?? 0, emNovo: e.emNovo?.toMillis?.() ?? null }));
+      const turnos = agruparTurnos(aplicarEdicoes(rs, eds2).efetivos), ficha = (fich || []).find((f) => f.id === m.uid) || {};
+      return { m, ...analisarDia({ ficha, folgas: (folg || []).filter((f) => f.uid === m.uid), turnos, dia, agoraMs: agora }), nome: m.nome };
+    }));
+  });
+
   const BL = {
+    async pontohoje() {
+      const r = await analisePonto(hoje); if (!r) return ERR;
+      const f = (s) => r.filter((x) => x.status === s), em = r.filter((x) => ["ok", "atraso"].includes(x.status) && x.trabalhou);
+      const lista = (t, l, cls) => l.length ? `<div class="mt-2"><span class="tag ${cls}">${t}</span> ${l.map((x) => `${esc(x.nome)}${x.atrasoMin ? ` (${x.atrasoMin} min)` : x.previstoEntrada && x.status !== "atraso" ? ` (previsto ${x.previstoEntrada})` : ""}`).join(", ")}</div>` : "";
+      const vazio = !r.some((x) => !["sem_escala", "nao_escalado", "folga"].includes(x.status));
+      return `<a class="card block mb-4" href="#/equipe" data-go="equipe:escala"><h2 class="h2 mb-1">Ponto de hoje</h2>${vazio ? '<p class="text-ink/70">Ninguém escalado para hoje (ou escala não cadastrada nas fichas).</p>' : `<p class="text-sm text-ink/70">${em.length} no trabalho de ${r.filter((x) => ["ok", "atraso", "nao_chegou", "falta", "aguardando"].includes(x.status)).length} escalados</p>`}
+        ${lista("Ainda não chegou", f("nao_chegou"), "bad")}${lista("Faltou", f("falta"), "bad")}${lista("Atrasou", f("atraso"), "bad")}${lista("Aguardando horário", f("aguardando"), "")}${lista("De folga", f("folga"), "")}</a>`;
+    },
+    async resumo() {
+      const dia = resumoDia === "ontem" ? somaDias(hoje, -1) : hoje, valores = perfil.papel === "admin";
+      const [fe, pr, rx, tar, po, cp, ct] = await Promise.all([
+        L("fe_" + dia, async () => { const s = await getDoc(doc(db, valores ? "fechamentos" : "fechamentos_status", dia)); return s.exists() ? s.data() : null; }),
+        L("pr_" + dia, async () => (await getDocs(query(collection(db, "prejuizos"), where("data", "==", dia)))).docs.map((d) => d.data())),
+        L("rx_" + dia, async () => (await getDocs(query(collection(db, "rotinas_exec"), where("data", "==", dia)))).docs.map((d) => d.data())),
+        D.tarefas(), analisePonto(dia),
+        valores ? L("cp_" + dia, async () => (await getDocs(query(collection(db, "compras"), where("data", "==", dia)))).docs.map((d) => d.data())) : [],
+        valores ? L("contas", async () => (await getDocs(query(collection(db, "contas"), where("vencimento", "<=", somaDias(hoje, 7))))).docs.map((d) => d.data())) : []]);
+      const r = montarResumo({ dia, fechamento: fe, prejuizos: pr || [], rotinasExec: rx || [], tarefas: tar || [], ponto: po || [], compras: cp || [], contas: ct || [] }, { valores, hoje });
+      ultimoResumo = r.texto;
+      return `<div class="card mb-4"><div class="flex flex-wrap items-center gap-3 mb-2"><h2 class="h2 flex-1">Resumo do dia ${fmtDia(dia)}</h2><button class="btn-alt ${resumoDia === "hoje" ? "on" : ""}" data-res="hoje">Hoje</button><button class="btn-alt ${resumoDia === "ontem" ? "on" : ""}" data-res="ontem">Ontem</button></div>
+        ${r.secoes.map((s) => `<div class="mt-3"><div class="font-semibold">${esc(s.titulo)}</div><ul class="text-sm" style="list-style:disc;padding-left:1.2rem">${s.itens.map((i) => `<li>${esc(i)}</li>`).join("")}</ul></div>`).join("")}
+        <div class="flex flex-wrap gap-3 mt-4"><button class="btn" data-res="wa">Enviar pelo WhatsApp</button><button class="btn-alt" data-res="copia">Copiar texto</button></div></div>`;
+    },
     async estoque() {
       const [ins, lot] = await Promise.all([D.insumos(), D.lotes()]); if (!ins || !lot) return ERR;
       const baixos = ins.filter((i) => i.ativo !== false && estoqueDe(lot, i.id) < i.estoqueMinimo).length, venc = lot.filter((l) => l.validade && diasAte(l.validade) <= 7).length;
@@ -89,6 +132,17 @@ export async function render(el, { perfil }) {
       const s = await L("prej", async () => (await getDocs(query(collection(db, "prejuizos"), where("status", "==", "novo")))).docs.map((d) => d.data())); if (!s) return ERR;
       const n = s.filter((p) => !p.sem).length;
       return grade(`<a class="card block" href="#/rotinas" data-go="rotinas:prej"><div class="text-ink/70 text-sm">Prejuízos novos para ver</div><div class="num mt-1">${n}</div><div class="text-xs text-ink/70 mt-1">${n ? "toque para abrir" : "nenhum"}</div></a>`);
+    },
+    async compras() {
+      const [ins, lot, cu] = await Promise.all([D.insumos(), D.lotes(), pegar("insumos_custos")]); if (!ins || !lot) return ERR;
+      const itens = sugerirCompras({ insumos: ins, lotes: lot, compras: [], custos: Object.fromEntries((cu || []).map((c) => [c.id, c])) }).flatMap((g) => g.itens);
+      return grade(`<a class="card block" href="#/estoque" data-go="estoque:lista"><div class="text-ink/70 text-sm">Itens a repor (lista de compras)</div><div class="num mt-1">${itens.length}</div><div class="text-xs text-ink/70 mt-1">${itens.length ? esc(itens.slice(0, 3).map((i) => i.nome).join(", ") + (itens.length > 3 ? "…" : "")) + " · toque para ver" : "estoque em dia"}</div></a>`);
+    },
+    async cmv() {
+      const [ins, rec, cu, pr, cf] = await Promise.all([D.insumos(), pegar("receitas"), pegar("insumos_custos"), pegar("receitas_precos"), L("cfg", async () => { const x = await getDoc(doc(db, "config", "geral")); return x.exists() ? x.data() : {}; })]);
+      if (!ins || !rec || !cu || !pr) return ERR;
+      const l = pratosAcima({ insumos: ins, receitas: rec, custos: Object.fromEntries(cu.map((c) => [c.id, c])), precos: Object.fromEntries(pr.map((p) => [p.id, p])), cfg: cf || {} });
+      return `<a class="card block mb-4" href="#/cardapio" ${l.length ? 'style="border-left:10px solid var(--orange)"' : ""}><h2 class="h2 mb-2">CMV: pratos acima da meta</h2>${l.length ? `<ul class="space-y-1">${l.slice(0, 5).map((p) => `<li class="flex flex-wrap gap-3"><span class="tag bad">${p.cmv.toFixed(1).replace(".", ",")}%</span><span>${esc(p.nome)}</span><span class="text-ink/70 text-sm">meta ${String(p.meta).replace(".", ",")}%${p.sugerido ? ` · sugerido ${brl(p.sugerido)}` : ""}</span></li>`).join("")}</ul>${l.length > 5 ? `<p class="text-sm text-ink/70 mt-2">e mais ${l.length - 5}…</p>` : ""}` : '<p class="text-ink/70">Todos os pratos com preço estão dentro da meta.</p>'}</a>`;
     },
     async caixa() {
       const [lan, c, ent] = await Promise.all([pegar("lancamentos"), L("cfg", async () => { const x = await getDoc(doc(db, "config", "geral")); return x.exists() ? x.data() : {}; }), L("ent", () => carregarEntradas())]); if (!lan) return ERR;
@@ -141,6 +195,12 @@ export async function render(el, { perfil }) {
   // atalho com aba: avisa o módulo de destino qual aba abrir
   raiz.addEventListener("click", (e) => {
     const a = e.target.closest("[data-go]"); if (a) { const [r, ab] = a.dataset.go.split(":"); try { if (ab) sessionStorage.setItem("alt_aba", `${r}:${ab}`); } catch (er) { /* sem storage */ } return; }
+    const rs = e.target.closest("[data-res]");
+    if (rs) { const q = rs.dataset.res;
+      if (q === "wa") window.open(`https://wa.me/?text=${encodeURIComponent(ultimoResumo)}`, "_blank", "noopener");
+      else if (q === "copia") { navigator.clipboard.writeText(ultimoResumo).then(() => toast("Resumo copiado."), () => prompt("Copie o resumo:", ultimoResumo)); }
+      else { resumoDia = q; pintarBlocos(); }
+      return; }
     const p = e.target.closest("[data-pers]"); if (!p) return;
     const q = p.dataset.pers;
     if (q === "abrir") { ed.at = listaParaEditar(cfg.atalhos, ATALHOS, ctx); ed.bl = listaParaEditar(cfg.blocos, BLOCOS, ctx); pintarEditor(); dPers.showModal(); }

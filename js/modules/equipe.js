@@ -2,7 +2,9 @@ import { db } from "../firebase.js";
 import { traduzErro } from "../auth.js";
 import { esc, toast, auditar, fmtDia } from "../util.js";
 import { carregarEquipe } from "../core/equipe.js";
-import { DIAS } from "../core/rotinas.js";
+import { DIAS, diaSemana, somaDias } from "../core/rotinas.js";
+import { analisarMes, previstoNoDia, semana, fmtMin, TIPOS_FOLGA } from "../core/escala.js";
+import { abaInicial } from "../core/inicio-config.js";
 import { aplicarEdicoes, validarEdicao, ACOES_EDICAO } from "../core/ponto-edicao.js";
 import { TIPOS_PONTO, diaFortaleza, horaFortaleza, fmtHoras, situacao, agruparTurnos, totalSegundos, mesAtual, inicioMesMs, fimMesMs } from "../core/ponto.js";
 import {
@@ -17,7 +19,7 @@ const ST_AJ = { pendente: ["", "Pendente"], aprovado: ["ok", "Aprovado"], recusa
 export async function render(el, { perfil }) {
   const admin = perfil.papel === "admin", uid = perfil.uid;
   const equipe = await carregarEquipe(perfil);
-  let aba = "hoje", mes = mesAtual(), reg = {}, ajustes = [], fichas = {}, fFunc = "", editando = null, subs = [], cfgPonto = {}, consent = {}, edicoes = [], editReg = null;
+  let aba = "hoje", mes = mesAtual(), reg = {}, ajustes = [], fichas = {}, fFunc = "", editando = null, subs = [], cfgPonto = {}, consent = {}, edicoes = [], editReg = null, folgas = [], semRef = diaFortaleza(Date.now());
 
   el.innerHTML = `<div id="raiz">
     <div id="abas" class="flex flex-wrap gap-3 mb-5"></div><div id="corpo"></div>
@@ -30,6 +32,13 @@ export async function render(el, { perfil }) {
       <label>Jornada diária (horas)<input name="jornada" inputmode="decimal" class="input" placeholder="Ex.: 8"></label>
       <label>Observações<textarea name="obs" rows="3" maxlength="400" class="input"></textarea></label>
       <div class="flex gap-3 justify-end"><button type="button" data-fechar="dF" class="btn-alt">Cancelar</button><button class="btn">Salvar</button></div></form></dialog>
+    <dialog id="dFo"><form id="fFo" class="space-y-4"><h2 class="h2">Lançar folga ou dia extra</h2>
+      <label>Funcionário<select name="uid" class="input">${equipe.map((m) => `<option value="${m.uid}">${esc(m.nome)}</option>`).join("")}</select></label>
+      <div class="grid grid-cols-2 gap-4"><label>Dia<input name="data" type="date" required class="input"></label>
+        <label>Tipo<select name="tipo" class="input">${Object.entries(TIPOS_FOLGA).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label></div>
+      <label>Observação (opcional)<input name="obs" maxlength="120" class="input"></label>
+      <p class="text-xs text-ink/70">Folga, atestado e férias tiram a pessoa da escala nesse dia (não conta falta). "Dia extra" a coloca na escala num dia em que ela normalmente não trabalha, no horário da ficha.</p>
+      <div class="flex gap-3 justify-end"><button type="button" data-fechar="dFo" class="btn-alt">Cancelar</button><button class="btn">Salvar</button></div></form></dialog>
     <dialog id="dE"><form id="fE" class="space-y-4"><h2 class="h2" id="tE"></h2><p class="text-sm text-ink/70" id="pE"></p>
       <label>O que fazer<select name="acao" class="input"><option value="alterar">Alterar horário/tipo</option><option value="anular">Anular o registro</option></select></label>
       <label data-so="novo">Tipo<select name="tipo" class="input">${Object.entries(TIPOS_PONTO).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
@@ -38,8 +47,9 @@ export async function render(el, { perfil }) {
       <p class="text-xs text-ink/70">O registro original continua guardado e visível. Esta edição fica registrada com o seu nome e a hora.</p>
       <div class="flex gap-3 justify-end"><button type="button" data-fechar="dE" class="btn-alt">Cancelar</button><button class="btn">Salvar edição</button></div></form></dialog>
   </div>`;
-  const raiz = el.querySelector("#raiz"), corpo = raiz.querySelector("#corpo"), dF = raiz.querySelector("#dF"), fF = raiz.querySelector("#fF"), dE = raiz.querySelector("#dE"), fE = raiz.querySelector("#fE");
-  const ABAS = [["hoje", "Hoje"], ["registros", "Espelho de ponto"], ["ajustes", "Ajustes"], ["fichas", "Funcionários"]];
+  const raiz = el.querySelector("#raiz"), corpo = raiz.querySelector("#corpo"), dF = raiz.querySelector("#dF"), fF = raiz.querySelector("#fF"), dE = raiz.querySelector("#dE"), fE = raiz.querySelector("#fE"), dFo = raiz.querySelector("#dFo"), fFo = raiz.querySelector("#fFo");
+  const ABAS = [["hoje", "Hoje"], ["registros", "Espelho de ponto"], ["escala", "Escala"], ["freq", "Frequência"], ["ajustes", "Ajustes"], ["fichas", "Funcionários"]];
+  aba = abaInicial("equipe", ABAS.map((x) => x[0]), aba);
   const rosto = (id) => consent[id]?.cadastrada ? `<span class="tag ok">cadastrado</span>${admin ? ` <button class="btn-alt" data-act="resetRosto" data-id="${id}">Redefinir</button>` : ""}` : '<span class="tag bad">pendente</span>';
   // marca registros feitos só com senha (sem rosto) e mostra o link da foto de evidência
   const rotuloReg = (r) => horaFortaleza(r.ms) + (r.origem === "ajuste" ? "*" : "")
@@ -52,7 +62,7 @@ export async function render(el, { perfil }) {
     raiz.querySelector("#abas").innerHTML = ABAS.map(([k, l]) => `<button class="btn-alt ${aba === k ? "on" : ""}" data-aba="${k}">${l}${k === "ajustes" && pendentes() ? ` (${pendentes()})` : ""}</button>`).join("");
     atualizar();
   }
-  const atualizar = () => (aba === "hoje" ? vHoje : aba === "registros" ? vRegistros : aba === "ajustes" ? vAjustes : vFichas)();
+  const atualizar = () => ({ hoje: vHoje, registros: vRegistros, escala: vEscala, freq: vFreq, ajustes: vAjustes, fichas: vFichas }[aba] || vHoje)();
 
   // ---------- Hoje ----------
   function vHoje() {
@@ -103,6 +113,31 @@ export async function render(el, { perfil }) {
       const t = (e.em?.toMillis?.() ?? Date.now()), orig = e.emOriginal ? `${TIPOS_PONTO[e.tipoOriginal] || ""} ${fmtDia(diaFortaleza(e.emOriginal.toMillis()))} ${horaFortaleza(e.emOriginal.toMillis())}` : "";
       const novo = e.emNovo ? `${TIPOS_PONTO[e.tipo]} ${fmtDia(diaFortaleza(e.emNovo.toMillis()))} ${horaFortaleza(e.emNovo.toMillis())}` : "";
       return `<tr><td>${fmtDia(diaFortaleza(t))} ${horaFortaleza(t)}</td><td>${esc(e.porNome)}</td><td>${esc(e.nome)}</td><td><b>${ACOES_EDICAO[e.acao]}</b>${orig ? `<br><small>de: ${orig}</small>` : ""}${novo ? `<br><small>para: ${novo}</small>` : ""}</td><td>${esc(e.motivo)}</td></tr>`; }).join("")}</table>`}</div>`;
+  }
+
+  // ---------- Escala e frequência ----------
+  const folgasDe = (id) => folgas.filter((f) => f.uid === id);
+  function vEscala() {
+    const dias = semana(semRef), hoje = diaFortaleza(Date.now());
+    corpo.innerHTML = `<div class="flex flex-wrap items-center gap-3 mb-4 no-print"><button class="btn-alt" data-act="semAnt">← Anterior</button><b>${fmtDia(dias[0])} a ${fmtDia(dias[6])}</b><button class="btn-alt" data-act="semProx">Próxima →</button><button class="btn-alt" data-act="semHoje">Hoje</button><span class="flex-1"></span>${admin ? '<button class="btn" data-act="novaFolga">+ Folga / dia extra</button>' : ""}</div>
+      <div class="card"><table><tr><th>Funcionário</th>${dias.map((d) => `<th ${d === hoje ? 'style="background:rgba(234,104,29,.18)"' : ""}>${DIAS[diaSemana(d)]}<br><small>${d.slice(8)}/${d.slice(5, 7)}</small></th>`).join("")}</tr>
+      ${equipe.map((m) => `<tr><td><b>${esc(m.nome)}</b></td>${dias.map((d) => {
+        const p = previstoNoDia(fichas[m.uid] || {}, folgasDe(m.uid), d), fo = folgasDe(m.uid).find((x) => x.data === d);
+        const x = p.trabalha ? `${p.entrada}–${p.saida}${p.extra ? '<br><span class="tag">extra</span>' : ""}` : p.folga ? `<span class="tag bad">${TIPOS_FOLGA[p.folga]}</span>` : p.semEscala ? '<span class="text-ink/50">sem escala</span>' : '<span class="text-ink/50">folga</span>';
+        return `<td>${x}${admin && fo ? ` <button class="btn-alt" style="padding:0 8px;min-height:24px;font-size:.75rem" data-act="delFolga" data-id="${fo.id}" aria-label="Remover">×</button>` : ""}</td>`; }).join("")}</tr>`).join("")}</table></div>
+      <p class="text-xs text-ink/70 mt-3">A escala semanal vem da ficha de cada funcionário (dias e horário). Para mudar, edite em Funcionários. Folgas, atestados, férias e dias extras são lançados aqui.</p>`;
+  }
+  function vFreq() {
+    const agora = Date.now();
+    const linhas = equipe.filter((m) => !fFunc || m.uid === fFunc).map((m) => ({ m, ...analisarMes({ ficha: fichas[m.uid] || {}, folgas: folgasDe(m.uid), turnos: agruparTurnos(efetivos(m.uid)), mes, agoraMs: agora }) }));
+    const ROT = { falta: ["bad", "Falta"], atraso: ["bad", "Atraso"], nao_chegou: ["bad", "Não chegou"] };
+    corpo.innerHTML = `<div class="flex flex-wrap items-end gap-3 mb-4 no-print"><label>Mês<input id="mes" type="month" class="input" value="${mes}" max="${mesAtual()}" style="margin:0"></label>
+        <label>Funcionário<select id="ff" class="input" style="margin:0;width:auto"><option value="">Todos</option>${equipe.map((m) => `<option value="${m.uid}" ${fFunc === m.uid ? "selected" : ""}>${esc(m.nome)}</option>`).join("")}</select></label></div>
+      <div class="card"><table><tr><th>Funcionário</th><th>Dias previstos</th><th>Presentes</th><th>Faltas</th><th>Atrasos</th><th>Horas extras</th><th>Folgas</th></tr>
+      ${linhas.map(({ m, tot }) => `<tr><td><b>${esc(m.nome)}</b>${tot.previstos === 0 && !tot.presentes ? '<br><small class="text-ink/70">sem escala na ficha</small>' : ""}</td><td>${tot.previstos}</td><td>${tot.presentes}</td><td>${tot.faltas ? `<span class="tag bad">${tot.faltas}</span>` : 0}</td>
+        <td>${tot.atrasos ? `<span class="tag bad">${tot.atrasos}</span> ${fmtMin(tot.atrasoMin)}` : 0}</td><td>${tot.extraMin ? fmtMin(tot.extraMin) : "—"}</td><td>${tot.folgas}</td></tr>`).join("")}</table></div>
+      ${linhas.map(({ m, dias }) => { const oc = dias.filter((x) => ROT[x.status] || x.extraMin); return oc.length ? `<div class="card mt-4"><h3 class="h2 mb-2">${esc(m.nome)}: ocorrências</h3><ul class="space-y-1">${oc.map((x) => `<li class="flex flex-wrap gap-3"><span class="tag">${fmtDia(x.dia)}</span>${ROT[x.status] ? `<span class="tag ${ROT[x.status][0]}">${ROT[x.status][1]}${x.atrasoMin ? ` ${x.atrasoMin} min` : ""}</span>` : ""}${x.extraMin ? `<span class="tag ok">extra ${fmtMin(x.extraMin)}</span>` : ""}<span class="text-ink/70 text-sm">previsto ${x.previstoEntrada}–${x.previstoSaida}</span></li>`).join("")}</ul></div>` : ""; }).join("")}
+      <p class="text-xs text-ink/70 mt-3">Tolerância de 10 min para atraso e 15 min para hora extra. Faltas contam só em dias previstos na escala, sem folga lançada. Usa os horários já ajustados pelos sócios.</p>`;
   }
 
   // ---------- Espelho de ponto ----------
@@ -199,18 +234,28 @@ export async function render(el, { perfil }) {
       else if (a === "editF") abrirFicha(equipe.find((m) => m.uid === b.dataset.id));
       else if (a === "editReg") abrirEdicao(b.dataset.uid, b.dataset.rid);
       else if (a === "incluirReg") abrirEdicao(b.dataset.uid, null);
+      else if (a === "semAnt") { semRef = somaDias(semRef, -7); vEscala(); }
+      else if (a === "semProx") { semRef = somaDias(semRef, 7); vEscala(); }
+      else if (a === "semHoje") { semRef = diaFortaleza(Date.now()); vEscala(); }
+      else if (a === "novaFolga") { fFo.reset(); fFo.elements.data.value = diaFortaleza(Date.now()); dFo.showModal(); }
+      else if (a === "delFolga") { const f = folgas.find((x) => x.id === b.dataset.id); if (f && confirm(`Remover ${TIPOS_FOLGA[f.tipo]} de ${f.nome} em ${fmtDia(f.data)}?`)) { await deleteDoc(doc(db, "folgas", f.id)); await auditar(perfil, "folga_removida", `${f.nome} ${f.data}`); } }
       else if (a === "csv") exportarCSV();
       else if (a === "imprimir") window.print();
     } catch (err) { erro(err); } finally { b.disabled = false; }
   });
   raiz.addEventListener("change", (e) => {
     if (e.target.name === "acao" && e.target.form?.id === "fE") fE.querySelectorAll("[data-so]").forEach((n) => { n.style.display = e.target.value === "anular" ? "none" : ""; });
-    if (e.target.id === "mes" && e.target.value) { mes = e.target.value; assinar(); vRegistros(); }
-    else if (e.target.id === "ff") { fFunc = e.target.value; vRegistros(); }
+    if (e.target.id === "mes" && e.target.value) { mes = e.target.value; assinar(); atualizar(); }
+    else if (e.target.id === "ff") { fFunc = e.target.value; atualizar(); }
   });
   raiz.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (e.target.id === "fE") { const bt = fE.querySelector(".btn"); bt.disabled = true; try { await salvarEdicao(); } catch (err) { erro(err); } finally { bt.disabled = false; } return; }
+    if (e.target.id === "fFo") {
+      const d = Object.fromEntries(new FormData(fFo)), m = equipe.find((x) => x.uid === d.uid);
+      try { await setDoc(doc(db, "folgas", `${d.uid}_${d.data}`), { uid: d.uid, nome: m.nome, data: d.data, tipo: d.tipo, obs: d.obs.trim(), criadoPor: uid, criadoPorNome: perfil.nome, criadoEm: serverTimestamp() }); await auditar(perfil, "folga_lancada", `${m.nome}: ${TIPOS_FOLGA[d.tipo]} em ${d.data}`); dFo.close(); toast("Lançado."); } catch (err) { erro(err); }
+      return;
+    }
     if (e.target.id !== "fF") return;
     const d = Object.fromEntries(new FormData(fF)), j = d.jornada ? Number(String(d.jornada).replace(",", ".")) : null;
     if (j !== null && !(j > 0 && j <= 24)) return toast("Jornada inválida (de 1 a 24 horas).");
@@ -234,9 +279,10 @@ export async function render(el, { perfil }) {
   const outras = [
     onSnapshot(collection(db, "ajustes_ponto"), (s) => { ajustes = ver(s); montar(); }, erro),
     onSnapshot(doc(db, "config", "ponto"), (s) => { cfgPonto = s.exists() ? s.data() : {}; if (aba === "fichas") vFichas(); }, erro),
+    onSnapshot(collection(db, "folgas"), (s) => { folgas = ver(s); if (aba === "escala" || aba === "freq") atualizar(); }, erro),
     onSnapshot(collection(db, "ponto_edicoes"), (s) => { edicoes = ver(s); atualizar(); }, erro),
     onSnapshot(collection(db, "consentimentos"), (s) => { consent = {}; s.docs.forEach((d) => { consent[d.id] = d.data(); }); if (aba === "fichas") vFichas(); }, erro),
-    onSnapshot(collection(db, "funcionarios"), (s) => { fichas = {}; s.docs.forEach((d) => { fichas[d.id] = d.data(); }); if (aba === "fichas") vFichas(); }, erro)
+    onSnapshot(collection(db, "funcionarios"), (s) => { fichas = {}; s.docs.forEach((d) => { fichas[d.id] = d.data(); }); if (["fichas", "escala", "freq"].includes(aba)) atualizar(); }, erro)
   ];
   const relogio = setInterval(() => { if (aba === "hoje") vHoje(); }, 60000);
   montar();

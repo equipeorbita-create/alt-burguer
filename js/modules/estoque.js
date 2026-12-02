@@ -6,6 +6,7 @@ import { r3, estoqueDe, ordemPEPS, baixarPEPS, ajustarContagem, parseQtd, numero
 import { lerCodigo } from "../core/scanner.js";
 import { parseNFe, sugerirInsumo, embalagensDe, valorDaLinha, chaveForn } from "../core/nfe.js";
 import { abaInicial } from "../core/inicio-config.js";
+import { sugerirCompras, totalGrupo, mensagemPedido, linkWhatsApp, pratosAcima, novosAcima, comNovosCustos } from "../core/compras-sugeridas.js";
 import { filaAdd } from "../core/fila-dados.js";
 import { lerNotaComIA } from "../core/ia.js";
 import { MSG_IA } from "../core/nota-ia.js";
@@ -43,7 +44,7 @@ export async function render(el, { perfil }) {
   let compra = { data: hojeISO(), local: "", pagoPor: "", lancar: true, itens: [] };
   let editando = null, recentes = [];
 
-  const ABAS = [["insumos", "Insumos"], ...(admin ? [["compra", "Compra rápida"]] : []), ["baixa", "Baixa"], ...(podeConferir ? [["receb", "Recebimentos"]] : []),
+  const ABAS = [["insumos", "Insumos"], ...(admin ? [["compra", "Compra rápida"]] : []), ["baixa", "Baixa"], ...(admin ? [["lista", "Lista de compras"]] : []), ...(podeConferir ? [["receb", "Recebimentos"]] : []),
     ...(operacional ? [["contagem", "Contagem"], ["mov", "Movimentações"]] : [])];
 
   el.innerHTML = `<div id="raiz">
@@ -96,10 +97,37 @@ export async function render(el, { perfil }) {
   aba = abaInicial("estoque", ABAS.map((x) => x[0]), aba);
   function montar() {
     raiz.querySelector("#abas").innerHTML = ABAS.map(([k, l]) => `<button class="btn-alt ${aba === k ? "on" : ""}" data-aba="${k}">${l}</button>`).join("");
-    corpo.innerHTML = ({ insumos: mInsumos, compra: mCompra, baixa: mBaixa, contagem: mContagem, mov: mMov, receb: mReceb }[aba])();
+    corpo.innerHTML = ({ insumos: mInsumos, compra: mCompra, baixa: mBaixa, contagem: mContagem, mov: mMov, receb: mReceb, lista: mLista }[aba])();
     atualizar();
   }
-  function atualizar() { ({ insumos: aInsumos, compra: aCompra, baixa: aBaixa, contagem: aContagem, mov: aMov, receb: aReceb }[aba])(); }
+  function atualizar() { ({ insumos: aInsumos, compra: aCompra, baixa: aBaixa, contagem: aContagem, mov: aMov, receb: aReceb, lista: aLista }[aba])(); }
+
+  // ===== Lista de compras (sócios): o que está abaixo do mínimo, agrupado por fornecedor, com pedido por WhatsApp =====
+  let lc = { vezes: 2, fora: new Set(), qtd: {}, extra: null, carregando: false };
+  const mLista = () => `<div class="card mb-4"><div class="flex flex-wrap items-end gap-3"><label style="margin:0">Repor até quantas vezes o mínimo?<select id="lvezes" class="input" style="width:auto;margin:0">${[1, 1.5, 2, 3].map((v) => `<option value="${v}" ${lc.vezes === v ? "selected" : ""}>${String(v).replace(".", ",")}×</option>`).join("")}</select></label>
+      <p class="text-sm text-ink/70 flex-1" style="min-width:14rem">Mostra os insumos abaixo do estoque mínimo. O fornecedor vem da última compra do item. Ajuste as quantidades, desmarque o que não quer e envie o pedido pelo WhatsApp.</p></div></div><div id="llista"></div>`;
+  async function aLista() {
+    const alvo = raiz.querySelector("#llista"); if (!alvo) return;
+    if (!lc.extra) {
+      if (!lc.carregando) { lc.carregando = true; alvo.innerHTML = '<p class="text-ink/70">Carregando…</p>';
+        Promise.all([getDocs(query(collection(db, "compras"), orderBy("data", "desc"), limit(200))), getDocs(collection(db, "fornecedores"))]).then(([c, f]) => { lc.extra = { compras: c.docs.map((d) => d.data()), forn: f.docs.map((d) => d.data()) }; lc.carregando = false; if (aba === "lista") aLista(); }).catch((e) => { lc.carregando = false; erro(e); }); }
+      return;
+    }
+    const gr = sugerirCompras({ insumos: ativos(), lotes, compras: lc.extra.compras, fornecedores: lc.extra.forn, custos, vezes: lc.vezes });
+    if (!gr.length) { alvo.innerHTML = '<div class="card">Nenhum insumo abaixo do estoque mínimo. Tudo certo!</div>'; return; }
+    const emb = (i) => lc.qtd[i.insumoId] ?? i.emb, on = (i) => !lc.fora.has(i.insumoId);
+    alvo.innerHTML = gr.map((g, n) => { const sel = g.itens.filter(on);
+      return `<div class="card mb-4"><div class="flex flex-wrap items-center gap-3"><h3 class="h2 flex-1">${g.local ? esc(g.local) : "Sem fornecedor definido"}</h3>${g.telefone ? `<span class="tag">${esc(g.telefone)}</span>` : ""}<span class="tag">${sel.length} de ${g.itens.length} itens</span>${totalGrupo({ itens: sel.map((i) => ({ ...i, total: i.preco ? Math.round(i.preco * emb(i) * 100) / 100 : null })) }) ? `<span class="tag ok">≈ ${brl(totalGrupo({ itens: sel.map((i) => ({ ...i, total: i.preco ? Math.round(i.preco * emb(i) * 100) / 100 : null })) }))}</span>` : ""}</div>
+        <table><tr><th></th><th>Insumo</th><th>Estoque / mínimo</th><th>Comprar (emb.)</th></tr>${g.itens.map((i) => `<tr><td><input type="checkbox" data-lc="${i.insumoId}" ${on(i) ? "checked" : ""}></td><td><b>${esc(i.nome)}</b><br><small class="text-ink/70">embalagem ${fq(i.qtdEmbalagem, i.unidade)}${i.preco ? ` · ${brl(i.preco)}` : ""}</small></td><td>${fq(i.atual, i.unidade)} / ${fq(i.minimo, i.unidade)}</td>
+          <td><input data-lq="${i.insumoId}" inputmode="decimal" class="input" style="width:5rem;margin:0" value="${emb(i)}"></td></tr>`).join("")}</table>
+        <div class="flex flex-wrap gap-3 mt-3"><button class="btn" data-act="lwa" data-n="${n}" ${sel.length ? "" : "disabled"}>Enviar pedido por WhatsApp</button><button class="btn-alt" data-act="lcopia" data-n="${n}" ${sel.length ? "" : "disabled"}>Copiar texto</button></div>
+        ${g.telefone ? "" : '<p class="text-xs text-ink/70 mt-2">Sem telefone cadastrado para este fornecedor: o WhatsApp abre para você escolher o contato. Cadastre em Fornecedores.</p>'}</div>`; }).join("");
+  }
+  function pedidoDoGrupo(n) {
+    const g = sugerirCompras({ insumos: ativos(), lotes, compras: lc.extra.compras, fornecedores: lc.extra.forn, custos, vezes: lc.vezes })[n];
+    const it = g.itens.filter((i) => !lc.fora.has(i.insumoId)).map((i) => ({ ...i, emb: numero(String(lc.qtd[i.insumoId] ?? i.emb)) || i.emb }));
+    return { g, it, texto: mensagemPedido(g, it) };
+  }
 
   // ===== Insumos =====
   const mInsumos = () => `
@@ -330,12 +358,22 @@ export async function render(el, { perfil }) {
     const e = raiz.querySelector("#ctotal"); if (e) e.textContent = brl(t);
   }
 
+  // Depois de uma compra, avisa se algum prato passou da meta de CMV por causa dos novos preços
+  async function alertaCMV(novos, custosAntes) {
+    try {
+      const [rs, ps, cf] = await Promise.all([getDocs(collection(db, "receitas")), getDocs(collection(db, "receitas_precos")), getDoc(doc(db, "config", "geral"))]);
+      const precos = {}; ps.docs.forEach((d) => { precos[d.id] = d.data(); });
+      const base = { insumos, receitas: rs.docs.map((d) => ({ id: d.id, ...d.data() })), precos, cfg: cf.exists() ? cf.data() : {} };
+      const n = novosAcima(pratosAcima({ ...base, custos: custosAntes }), pratosAcima({ ...base, custos: comNovosCustos(custosAntes, novos) }));
+      if (n.length) setTimeout(() => alert(`Atenção ao CMV! Com os novos preços desta compra, estes pratos passaram da meta:\n\n${n.slice(0, 8).map((p) => `• ${p.nome}: CMV ${p.cmv.toFixed(1).replace(".", ",")}% (meta ${String(p.meta).replace(".", ",")}%)${p.sugerido ? ` · preço sugerido ${brl(p.sugerido)}` : ""}`).join("\n")}\n\nVeja em Cardápio.`), 600);
+    } catch (e) { console.error("alerta de CMV", e); }
+  }
   async function salvarCompra() {
     const c = compra;
     if (!c.itens.length) return toast("Adicione ao menos um item.");
     if (c.itens.length > 50) return toast("No máximo 50 itens por compra.");
     const lote = writeBatch(db), compraRef = doc(collection(db, "compras")), itens = [], recItens = [];
-    let total = 0;
+    let total = 0; const novosCustos = {}, custosAntes = custos;
     for (const it of c.itens) {
       const ins = insumos.find((i) => i.id === it.insumoId), nEmb = numero(it.emb || "0"), val = parseBRL(it.valor || "0");
       if (!ins) return toast("Escolha o insumo em todos os itens.");
@@ -348,6 +386,7 @@ export async function render(el, { perfil }) {
       itens.push({ insumoId: ins.id, nome: ins.nome, qtdEmbalagens: nEmb, qtdBase: base, valor: r2(val), validade: it.validade || "", loteId: lr.id });
       recItens.push({ insumoId: ins.id, nome: ins.nome, unidade: ins.unidade, esperado: base, loteId: lr.id });   // sem valores: quem confere não vê preços
       if (it.nf && it.nf.cnpj && it.nf.cProd) lote.update(doc(db, "insumos", ins.id), { [`nfe.${chaveForn(it.nf.cnpj, it.nf.cProd)}`]: true });   // o sistema aprende o código do fornecedor
+      novosCustos[ins.id] = custoUn;
       total += val;
     }
     total = r2(total);
@@ -360,6 +399,7 @@ export async function render(el, { perfil }) {
     });
     await lote.commit();
     await auditar(perfil, "compra_registrada", `${itens.length} itens, ${brl(total)}${c.local ? " em " + c.local : ""}`);
+    alertaCMV(novosCustos, custosAntes);
     compra = { data: hojeISO(), local: "", pagoPor: "", lancar: true, itens: [] };
     toast("Compra registrada. Ela fica aguardando a conferência do estoque.");
     montar();
@@ -614,6 +654,8 @@ export async function render(el, { perfil }) {
       else if (a === "conferir") abrirConferencia(recebs.find((x) => x.id === b.dataset.id));
       else if (a === "ler") await aplicarCodigo(b.dataset.alvo);
       else if (a === "salvarcompra") await salvarCompra();
+      else if (a === "lwa") { const p = pedidoDoGrupo(Number(b.dataset.n)); window.open(linkWhatsApp(p.g.telefone, p.texto), "_blank", "noopener"); }
+      else if (a === "lcopia") { const p = pedidoDoGrupo(Number(b.dataset.n)); try { await navigator.clipboard.writeText(p.texto); toast("Texto copiado."); } catch (e) { prompt("Copie o texto do pedido:", p.texto); } }
       else if (a === "baixar") await baixar();
       else if (a === "contar") await contar();
     } catch (err) { erro(err); } finally { b.disabled = false; }
@@ -636,6 +678,9 @@ export async function render(el, { perfil }) {
     else if (t.id === "mt") { f.mt = t.value; aMov(); }
     else if (t.id === "bsel") { sel.baixa = t.value; aBaixa(); }
     else if (t.id === "ksel") { sel.contagem = t.value; aContagem(); }
+    else if (t.id === "lvezes") { lc.vezes = Number(t.value); aLista(); }
+    else if (t.dataset.lc) { t.checked ? lc.fora.delete(t.dataset.lc) : lc.fora.add(t.dataset.lc); aLista(); }
+    else if (t.dataset.lq) { const v = numero(t.value); if (v > 0) lc.qtd[t.dataset.lq] = v; aLista(); }
     else if (t.id === "csvarq") lerArquivoCSV(t.files[0]).catch(erro);
     else if (t.id === "xmlarq") importarXML(t.files[0]).catch(erro);
     else if (t.id === "iaarq") { lerNotaIA(t.files[0]).catch(erro); t.value = ""; }

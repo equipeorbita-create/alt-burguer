@@ -9,6 +9,8 @@ export const ATALHOS = {
   baixa:      { nome: "Baixa de estoque", dica: "Registrar saída de insumo", rota: "estoque", aba: "baixa", papeis: T },
   contagem:   { nome: "Contagem de estoque", dica: "Conferir o que há na prateleira", rota: "estoque", aba: "contagem", papeis: OP },
   receb:      { nome: "Conferir recebimento", dica: "Compras que chegaram", rota: "estoque", aba: "receb", papeis: T, so: "conferente" },
+  lista:      { nome: "Lista de compras", dica: "O que repor, com pedido por WhatsApp", rota: "estoque", aba: "lista", papeis: AD },
+  escala:     { nome: "Escala e frequência", dica: "Folgas, faltas, atrasos e horas extras", rota: "equipe", aba: "escala", papeis: OP },
   estoque:    { nome: "Estoque", dica: "Insumos, lotes e validades", rota: "estoque", papeis: OP },
   caixa:      { nome: "Fechar o caixa", dica: "Fechamento do dia", rota: "caixa", papeis: OP },
   contas:     { nome: "Contas a pagar", dica: "Vencimentos e cartão", rota: "contas", papeis: AD },
@@ -23,11 +25,15 @@ export const ATALHOS = {
   backup:     { nome: "Backup", dica: "Cópia de segurança", rota: "backup", papeis: AD }
 };
 export const BLOCOS = {
+  resumo:      { nome: "Resumo do dia (para copiar e enviar)", papeis: OP },
+  pontohoje:   { nome: "Ponto de hoje: quem falta e quem atrasou", papeis: OP },
   estoque:     { nome: "Estoque: abaixo do mínimo e vencendo", papeis: T },
   tarefas:     { nome: "Tarefas: em aberto, andamento e atrasadas", papeis: T },
   prazos:      { nome: "Próximos prazos", papeis: T },
   implantacao: { nome: "Implantação (% concluído)", papeis: OP },
   prejuizos:   { nome: "Prejuízos novos para ver", papeis: OP },
+  compras:     { nome: "Lista de compras: itens a repor", papeis: AD },
+  cmv:         { nome: "Alerta de CMV: pratos acima da meta", papeis: AD },
   caixa:       { nome: "Saldo em caixa e empréstimos dos sócios", papeis: AD },
   vendas:      { nome: "Vendas do último fechamento", papeis: AD },
   contas:      { nome: "Contas a vencer (7 dias)", papeis: AD },
@@ -36,8 +42,8 @@ export const BLOCOS = {
   patrimonio:  { nome: "Patrimônio", papeis: AD }
 };
 export const PADRAO = {
-  admin:       { atalhos: ["assistente", "compra", "caixa", "contas", "financeiro", "avisos"], blocos: ["caixa", "vendas", "contas", "estoque", "tarefas", "prazos", "implantacao", "reembolsos", "orcamentos", "patrimonio"] },
-  gerente:     { atalhos: ["caixa", "baixa", "rotinas", "receb", "ponto", "cardapio"], blocos: ["estoque", "tarefas", "prejuizos", "prazos", "implantacao"] },
+  admin:       { atalhos: ["assistente", "compra", "caixa", "contas", "financeiro", "avisos"], blocos: ["resumo", "pontohoje", "caixa", "vendas", "contas", "compras", "cmv", "estoque", "tarefas", "prazos", "implantacao", "reembolsos", "orcamentos", "patrimonio"] },
+  gerente:     { atalhos: ["caixa", "baixa", "rotinas", "receb", "ponto", "cardapio"], blocos: ["resumo", "pontohoje", "estoque", "tarefas", "prejuizos", "prazos", "implantacao"] },
   funcionario: { atalhos: ["ponto", "rotinas", "prejuizo", "baixa", "avisos", "cardapio"], blocos: [] }
 };
 
