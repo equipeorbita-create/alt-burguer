@@ -3,8 +3,8 @@
  * Cole este código em script.google.com (veja o passo a passo no guia ATUALIZAR-FASE8).
  * As fotos são guardadas no Drive de quem publicar este script, em "ALT BURGUER - Fotos".
  */
-const API_KEY = 'COLE_AQUI_A_apiKey_DO_FIREBASE';      // a mesma de js/firebase-config.js
-const PROJECT_ID = 'COLE_AQUI_O_projectId_DO_FIREBASE'; // o mesmo de js/firebase-config.js
+const API_KEY = 'AIzaSyBs_UzH4e9Ffg4MLiQkaMjbdT12bcFnrg4';      // a mesma de js/firebase-config.js
+const PROJECT_ID = 'alt-burguer'; // o mesmo de js/firebase-config.js
 const PASTA_RAIZ = 'ALT BURGUER - Fotos';
 const MAX_BYTES = 8 * 1024 * 1024;
 // Fase 11A: leitura de nota fiscal com IA (Google Gemini, plano gratuito). A chave NÃO fica aqui: veja o guia (Propriedades do script > GEMINI_KEY).
