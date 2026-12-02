@@ -21,6 +21,7 @@ const ICONES = {
   caixa: "M3 7h18v12H3zM3 7l2-3h14l2 3M16 13h2",
   contas: "M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6M9 15h4",
   assistente: "M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z",
+  backup: "M12 3v12M7 10l5 5 5-5M4 19h16",
   mais: "M4 6h16M4 12h16M4 18h16"
 };
 const icone = (k) => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONES[k]}"/></svg>`;
@@ -41,6 +42,7 @@ const MODULOS = {
   patrimonio:   { nome: "Patrimônio",   icone: "patrimonio",   papeis: ["admin"],                          carregar: () => import("./modules/patrimonio.js") },
   relatorios:   { nome: "Relatórios",   icone: "relatorios",   papeis: ["admin"],                          carregar: () => import("./modules/relatorios.js") },
   assistente:   { nome: "Assistente IA", icone: "assistente",  papeis: ["admin", "gerente"],               carregar: () => import("./modules/assistente.js") },
+  backup:       { nome: "Backup",       icone: "backup",       papeis: ["admin"],                          carregar: () => import("./modules/backup.js") },
   usuarios:     { nome: "Usuários",     icone: "usuarios",     papeis: ["admin"],                          carregar: () => import("./modules/usuarios.js") }
 };
 
