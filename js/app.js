@@ -1,6 +1,7 @@
 import { observarSessao, sair } from "./auth.js";
 import { esc, PAPEIS } from "./util.js";
 import { db } from "./firebase.js";
+import { iniciarOffline, registrarOffline } from "./core/offline.js";
 import { doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // Ícones simples (24x24, traço). Cada módulo novo das próximas fases entra em MODULOS.
@@ -90,6 +91,7 @@ observarSessao(async (p) => {
     $("scrim").addEventListener("click", () => menu(false));
     $("bottom").addEventListener("click", (e) => { if (e.target.closest("#mais")) menu(true); });
     observarTabelas();
+    iniciarOffline(); registrarOffline();
   }
   rotear();
 });

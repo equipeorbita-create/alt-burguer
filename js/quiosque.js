@@ -189,6 +189,7 @@ function acoes(m, regs, verif) {
   $("naoSou").onclick = inicio;
   volta = setTimeout(inicio, 40000);
   tela.querySelectorAll("[data-tipo]").forEach((b) => b.addEventListener("click", async () => {
+    if (!navigator.onLine) return aviso("Sem internet. O ponto só pode ser registrado com internet, para valer a hora certa. Tente de novo quando voltar.");
     tela.querySelectorAll("button").forEach((x) => { x.disabled = true; }); clearTimeout(volta);
     const tipo = b.dataset.tipo;
     try {

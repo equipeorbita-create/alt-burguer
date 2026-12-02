@@ -2,7 +2,7 @@ import { auth, db } from "./firebase.js";
 import {
   signInWithEmailAndPassword, signOut, onAuthStateChanged, sendPasswordResetEmail
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { doc, getDoc, terminate, clearIndexedDbPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // Lê o perfil (papel) do usuário em usuarios/{uid}
 async function carregarPerfil(user) {
@@ -39,7 +39,11 @@ export function observarSessao(cb) {
   });
 }
 
-export const sair = () => signOut(auth);
+// Ao sair, apaga a cópia local dos dados (privacidade em aparelho compartilhado)
+export async function sair() {
+  await signOut(auth);
+  try { await terminate(db); await clearIndexedDbPersistence(db); } catch (e) { console.warn("Não foi possível limpar o cache local:", e); }
+}
 export const recuperarSenha = (email) => sendPasswordResetEmail(auth, email);
 
 export function traduzErro(e) {
