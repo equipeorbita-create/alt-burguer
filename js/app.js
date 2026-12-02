@@ -2,49 +2,28 @@ import { observarSessao, sair } from "./auth.js";
 import { esc, PAPEIS } from "./util.js";
 import { db } from "./firebase.js";
 import { iniciarOffline, registrarOffline } from "./core/offline.js";
+import { icone } from "./core/icones.js";
+import { ATALHOS } from "./core/inicio-config.js";
 import { doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-// Ícones simples (24x24, traço). Cada módulo novo das próximas fases entra em MODULOS.
-const ICONES = {
-  inicio: "M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z",
-  tarefas: "M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9",
-  financeiro: "M12 2v20M17 6.5C16 5 14.5 4.5 12 4.5c-3 0-5 1.4-5 3.5s2 3 5 3.5 5 1.4 5 3.5-2 3.5-5 3.5c-2.5 0-4.5-.7-5.5-2.5",
-  societario: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8",
-  fornecedores: "M1 3h15v13H1zM16 8h4l3 3v5h-7zM5.5 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM18.5 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z",
-  patrimonio: "M21 8l-9-5-9 5v8l9 5 9-5zM3.3 7.5L12 12.5l8.7-5M12 22V12.5",
-  usuarios: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
-  estoque: "M21 8v13H3V8M1 3h22v5H1zM10 12h4",
-  cardapio: "M2 4h7a3 3 0 0 1 3 3v14a2 2 0 0 0-2-2H2zM22 4h-7a3 3 0 0 0-3 3v14a2 2 0 0 1 2-2h8z",
-  portal: "M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0",
-  equipe: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 6v6l4 2",
-  relatorios: "M18 20V10M12 20V4M6 20v-6",
-  rotinas: "M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2M9 5h6M9 14l2 2 4-4",
-  caixa: "M3 7h18v12H3zM3 7l2-3h14l2 3M16 13h2",
-  contas: "M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6M9 15h4",
-  assistente: "M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z",
-  backup: "M12 3v12M7 10l5 5 5-5M4 19h16",
-  mais: "M4 6h16M4 12h16M4 18h16"
-};
-const icone = (k) => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONES[k]}"/></svg>`;
-
 const MODULOS = {
-  inicio:       { nome: "Início",       icone: "inicio",       papeis: ["admin", "gerente", "funcionario"], carregar: () => import("./modules/inicio.js") },
-  rotinas:      { nome: "Rotinas",      icone: "rotinas",      papeis: ["admin", "gerente", "funcionario"], carregar: () => import("./modules/rotinas.js") },
-  portal:       { nome: "Portal",       icone: "portal",       papeis: ["admin", "gerente", "funcionario"], carregar: () => import("./modules/portal.js") },
-  tarefas:      { nome: "Tarefas",      icone: "tarefas",      papeis: ["admin", "gerente", "funcionario"], carregar: () => import("./modules/tarefas.js") },
-  estoque:      { nome: "Estoque",      icone: "estoque",      papeis: ["admin", "gerente", "funcionario"], carregar: () => import("./modules/estoque.js") },
-  cardapio:     { nome: "Cardápio",     icone: "cardapio",     papeis: ["admin", "gerente", "funcionario"], carregar: () => import("./modules/cardapio.js") },
-  equipe:       { nome: "Equipe",       icone: "equipe",       papeis: ["admin", "gerente"],               carregar: () => import("./modules/equipe.js") },
-  caixa:        { nome: "Caixa",        icone: "caixa",        papeis: ["admin", "gerente"],               carregar: () => import("./modules/caixa.js") },
-  contas:       { nome: "Contas",       icone: "contas",       papeis: ["admin"],                          carregar: () => import("./modules/contas.js") },
-  financeiro:   { nome: "Financeiro",   icone: "financeiro",   papeis: ["admin"],                          carregar: () => import("./modules/financeiro.js") },
-  societario:   { nome: "Societário",   icone: "societario",   papeis: ["admin"],                          carregar: () => import("./modules/societario.js") },
-  fornecedores: { nome: "Fornecedores", icone: "fornecedores", papeis: ["admin"],                          carregar: () => import("./modules/fornecedores.js") },
-  patrimonio:   { nome: "Patrimônio",   icone: "patrimonio",   papeis: ["admin"],                          carregar: () => import("./modules/patrimonio.js") },
-  relatorios:   { nome: "Relatórios",   icone: "relatorios",   papeis: ["admin"],                          carregar: () => import("./modules/relatorios.js") },
-  assistente:   { nome: "Assistente IA", icone: "assistente",  papeis: ["admin", "gerente"],               carregar: () => import("./modules/assistente.js") },
-  backup:       { nome: "Backup",       icone: "backup",       papeis: ["admin"],                          carregar: () => import("./modules/backup.js") },
-  usuarios:     { nome: "Usuários",     icone: "usuarios",     papeis: ["admin"],                          carregar: () => import("./modules/usuarios.js") }
+  inicio:       { nome: "Início",       grupo: "", desc: "", icone: "inicio",       papeis: ["admin", "gerente", "funcionario"], carregar: () => import("./modules/inicio.js") },
+  rotinas:      { nome: "Rotinas",      grupo: "op", desc: "Checklists do dia e registro de prejuízos.", icone: "rotinas",      papeis: ["admin", "gerente", "funcionario"], carregar: () => import("./modules/rotinas.js") },
+  portal:       { nome: "Portal",       grupo: "op", desc: "Avisos, manual, seu ponto e seu histórico.", icone: "portal",       papeis: ["admin", "gerente", "funcionario"], carregar: () => import("./modules/portal.js") },
+  tarefas:      { nome: "Tarefas",      grupo: "op", desc: "Quadro de tarefas e implantação.", icone: "tarefas",      papeis: ["admin", "gerente", "funcionario"], carregar: () => import("./modules/tarefas.js") },
+  estoque:      { nome: "Estoque",      grupo: "op", desc: "Insumos, compras, baixas, lotes e validades.", icone: "estoque",      papeis: ["admin", "gerente", "funcionario"], carregar: () => import("./modules/estoque.js") },
+  cardapio:     { nome: "Cardápio",     grupo: "op", desc: "Fichas técnicas, custos e modo cozinha.", icone: "cardapio",     papeis: ["admin", "gerente", "funcionario"], carregar: () => import("./modules/cardapio.js") },
+  equipe:       { nome: "Equipe",       grupo: "op", desc: "Ponto, escala e frequência da equipe.", icone: "equipe",       papeis: ["admin", "gerente"],               carregar: () => import("./modules/equipe.js") },
+  caixa:        { nome: "Caixa",        grupo: "op", desc: "Fechamento diário do caixa.", icone: "caixa",        papeis: ["admin", "gerente"],               carregar: () => import("./modules/caixa.js") },
+  contas:       { nome: "Contas",       grupo: "gestao", desc: "Contas a pagar, cartão e gastos por pagamento.", icone: "contas",       papeis: ["admin"],                          carregar: () => import("./modules/contas.js") },
+  financeiro:   { nome: "Financeiro",   grupo: "gestao", desc: "Lançamentos e resumo financeiro.", icone: "financeiro",   papeis: ["admin"],                          carregar: () => import("./modules/financeiro.js") },
+  societario:   { nome: "Societário",   grupo: "gestao", desc: "Dinheiro dos sócios e empréstimos.", icone: "societario",   papeis: ["admin"],                          carregar: () => import("./modules/societario.js") },
+  fornecedores: { nome: "Fornecedores", grupo: "gestao", desc: "Fornecedores e orçamentos.", icone: "fornecedores", papeis: ["admin"],                          carregar: () => import("./modules/fornecedores.js") },
+  patrimonio:   { nome: "Patrimônio",   grupo: "gestao", desc: "Equipamentos e bens do negócio.", icone: "patrimonio",   papeis: ["admin"],                          carregar: () => import("./modules/patrimonio.js") },
+  relatorios:   { nome: "Relatórios",   grupo: "gestao", desc: "Financeiro, cardápio, estoque e equipe em números.", icone: "relatorios",   papeis: ["admin"],                          carregar: () => import("./modules/relatorios.js") },
+  assistente:   { nome: "Assistente IA", grupo: "sistema", desc: "Pergunte sobre compras, gastos e vendas.", icone: "assistente",  papeis: ["admin", "gerente"],               carregar: () => import("./modules/assistente.js") },
+  backup:       { nome: "Backup",       grupo: "sistema", desc: "Cópia de segurança dos dados.", icone: "backup",       papeis: ["admin"],                          carregar: () => import("./modules/backup.js") },
+  usuarios:     { nome: "Usuários",     grupo: "sistema", desc: "Acessos e perfis da equipe.", icone: "usuarios",     papeis: ["admin"],                          carregar: () => import("./modules/usuarios.js") }
 };
 
 // Barra inferior do celular: os atalhos mais usados de cada perfil (o resto fica em "Mais")
@@ -53,16 +32,39 @@ const DESTAQUE = {
   gerente: ["inicio", "caixa", "rotinas", "estoque", "cardapio"],
   funcionario: ["inicio", "rotinas", "portal", "estoque", "cardapio"]
 };
+const GRUPOS = [["", ""], ["op", "Operação"], ["gestao", "Gestão"], ["sistema", "Sistema"]];
 
 const $ = (id) => document.getElementById(id);
+const norm = (t) => String(t).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* sem armazenamento */ } };
+const ler = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 let perfil = null;
+let lista = [];       // módulos que este perfil pode abrir
 let iniciado = false;
-let limpar = null; // função de limpeza do módulo aberto (ex.: parar escuta em tempo real)
+let limpar = null;    // função de limpeza do módulo aberto (ex.: parar escuta em tempo real)
+const larga = window.matchMedia("(min-width:768px)");
 
+// ---------- menu: gaveta no celular, barra lateral (recolhível) no computador ----------
 const menu = (aberto) => {
-  $("lateral").classList.toggle("aberta", aberto);
+  const l = $("lateral");
+  l.classList.toggle("aberta", aberto);
   $("scrim").classList.toggle("on", aberto);
+  sincronizarMenu();
+  if (aberto) l.querySelector("a.nav.on, a.nav")?.focus();
 };
+// no celular o menu fechado não pode receber foco do teclado
+function sincronizarMenu() {
+  const l = $("lateral");
+  l.inert = !larga.matches && !l.classList.contains("aberta");
+}
+function recolher(forcar) {
+  const c = forcar ?? !document.body.classList.contains("menu-c");
+  document.body.classList.toggle("menu-c", c);
+  const b = $("recolher");
+  b.setAttribute("aria-expanded", String(!c));
+  b.setAttribute("aria-label", c ? "Expandir menu" : "Recolher menu");
+  guardar("alt_menu", c ? "c" : "e");
+}
 
 observarSessao(async (p) => {
   if (!p) return location.replace("index.html");
@@ -70,14 +72,18 @@ observarSessao(async (p) => {
   perfil = p;
   let iaGerente = false;   // o gerente só vê o Assistente se os sócios liberaram
   if (p.papel === "gerente") { try { const c = await getDoc(doc(db, "config", "assistente")); iaGerente = c.exists() && c.data().gerente === true; } catch (e) { /* sem acesso */ } }
-  const lista = Object.entries(MODULOS).filter(([k, m]) => m.papeis.includes(p.papel) && (k !== "assistente" || p.papel === "admin" || iaGerente));
+  lista = Object.entries(MODULOS).filter(([k, m]) => m.papeis.includes(p.papel) && (k !== "assistente" || p.papel === "admin" || iaGerente));
 
-  $("quem").innerHTML = `<b>${esc(p.nome)}</b><br><span>${esc(PAPEIS[p.papel] || p.papel)}</span>`;
-  $("inicial").textContent = (p.nome || "?").trim().charAt(0).toUpperCase();
-  $("menu").innerHTML = lista.map(([k, m]) =>
-    `<a class="nav" data-k="${k}" href="#/${k}">${icone(m.icone)}<span>${m.nome}</span></a>`).join("");
+  const ini = (p.nome || "?").trim().charAt(0).toUpperCase();
+  $("quem").innerHTML = `<div class="av" aria-hidden="true">${esc(ini)}</div><div class="tx"><b>${esc(p.nome)}</b><span>${esc(PAPEIS[p.papel] || p.papel)}</span></div>`;
+  $("inicial").textContent = ini;
+  const link = ([k, m]) => `<a class="nav" data-k="${k}" href="#/${k}" title="${m.nome}">${icone(m.icone)}<span>${m.nome}</span></a>`;
+  $("menu").innerHTML = GRUPOS.map(([g, t]) => {
+    const itens = lista.filter(([, m]) => m.grupo === g);
+    return itens.length ? `<div class="grp">${t ? `<div class="grp-t">${t}</div>` : ""}${itens.map(link).join("")}</div>` : "";
+  }).join("");
 
-  // Celular: barra inferior com os 4 primeiros módulos + "Mais" (abre o menu completo)
+  // Celular: barra inferior com os módulos mais usados + "Mais" (abre o menu completo)
   const fixos = lista.length <= 5 ? lista : (DESTAQUE[p.papel] || []).map((k) => lista.find(([x]) => x === k)).filter(Boolean);
   $("bottom").innerHTML = fixos.map(([k, m]) =>
     `<a data-k="${k}" href="#/${k}">${icone(m.icone)}<span>${m.nome}</span></a>`).join("") +
@@ -85,18 +91,34 @@ observarSessao(async (p) => {
 
   if (!iniciado) {
     iniciado = true;
-    window.addEventListener("hashchange", rotear);
+    $("recolher").innerHTML = icone("recolher", 20);
+    $("fechar").innerHTML = icone("fechar", 20);
+    $("sair").innerHTML = icone("sair", 20);
+    $("buscar").innerHTML = `${icone("buscar", 20)}<span class="txt">Buscar páginas e ações</span><kbd>Ctrl K</kbd>`;
+    const pref = ler("alt_menu");
+    recolher(pref ? pref === "c" : window.innerWidth < 1100);
+    sincronizarMenu();
+    larga.addEventListener("change", () => { menu(false); sincronizarMenu(); });
+    window.addEventListener("hashchange", () => rotear(true));
     $("sair").addEventListener("click", async () => { await sair(); location.replace("index.html"); });
     $("abrir").addEventListener("click", () => menu(true));
+    $("fechar").addEventListener("click", () => menu(false));
+    $("recolher").addEventListener("click", () => recolher());
     $("scrim").addEventListener("click", () => menu(false));
     $("bottom").addEventListener("click", (e) => { if (e.target.closest("#mais")) menu(true); });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && $("lateral").classList.contains("aberta")) { menu(false); $("abrir").focus(); }
+      const emCampo = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "");
+      if ((e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey)) || (e.key === "/" && !emCampo && !document.querySelector("dialog[open]"))) { e.preventDefault(); abrirBusca(); }
+    });
+    iniciarBusca();
     observarTabelas();
     iniciarOffline(p); registrarOffline();
   }
-  rotear();
+  rotear(false);
 });
 
-async function rotear() {
+async function rotear(navegou = true) {
   if (limpar) { limpar(); limpar = null; }
   const chave = location.hash.replace("#/", "") || "inicio";
   const m = MODULOS[chave];
@@ -104,14 +126,19 @@ async function rotear() {
   menu(false);
   window.scrollTo(0, 0);
   if (!m || !m.papeis.includes(perfil.papel)) {
-    $("titulo").textContent = "Sem acesso";
-    main.innerHTML = `<div class="card">Você não tem acesso a esta página.</div>`;
+    cabecalho("Sem acesso", "", "");
+    main.innerHTML = `<div class="vazio">Você não tem acesso a esta página.</div>`;
     return;
   }
-  document.querySelectorAll("#menu a, #bottom a").forEach((a) => a.classList.toggle("on", a.dataset.k === chave));
-  $("titulo").textContent = m.nome;
-  document.title = `${m.nome} · ALT BURGUER`;
-  main.innerHTML = `<p class="text-ink/70">Carregando…</p>`;
+  document.querySelectorAll("#menu a, #bottom a").forEach((a) => {
+    const on = a.dataset.k === chave;
+    a.classList.toggle("on", on);
+    if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
+  cabecalho(m.nome, m.desc, m.grupo);
+  main.innerHTML = esqueleto();
+  main.setAttribute("aria-busy", "true");
+  if (navegou) $("titulo").focus({ preventScroll: true });   // leitor de tela anuncia a nova página
   try {
     const mod = await m.carregar();
     main.innerHTML = "";
@@ -119,8 +146,70 @@ async function rotear() {
     limpar = typeof r === "function" ? r : null;
   } catch (e) {
     console.error(e);
-    main.innerHTML = `<div class="card">Não foi possível carregar esta página.</div>`;
-  }
+    main.innerHTML = `<div class="vazio">Não foi possível carregar esta página. Verifique a internet e tente de novo.</div>`;
+  } finally { main.removeAttribute("aria-busy"); }
+}
+
+function cabecalho(nome, desc, grupo) {
+  $("titulo").textContent = nome;
+  $("sub").textContent = desc || "";
+  $("tbTitulo").textContent = nome;
+  document.title = `${nome} · ALT BURGUER`;
+  const g = (GRUPOS.find(([k]) => k === grupo) || [])[1];
+  $("crumb").innerHTML = `ALT BURGUER<i>/</i>${g ? `${g}<i>/</i>` : ""}<b aria-current="page">${esc(nome)}</b>`;
+}
+
+// carregando: blocos cinza em vez de só um texto
+const esqueleto = () => `<div class="skel" style="height:44px;width:min(100%,22rem);margin-bottom:16px"></div>
+  <div class="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4" style="margin-bottom:16px">${'<div class="skel" style="height:96px"></div>'.repeat(4)}</div>
+  <div class="skel" style="height:220px"></div><span class="sr" role="status">Carregando…</span>`;
+
+// ---------- busca de páginas e ações (Ctrl+K ou /) ----------
+let itensBusca = [], sel = 0;
+function montarItensBusca() {
+  const rotasOk = new Set(lista.map(([k]) => k));
+  const paginas = lista.map(([k, m]) => ({ t: m.nome, rota: k, ic: m.icone, tipo: "Página" }));
+  const acoes = Object.values(ATALHOS)
+    .filter((a) => a.aba && !a.so && a.papeis.includes(perfil.papel) && rotasOk.has(a.rota))
+    .map((a) => ({ t: a.nome, rota: a.rota, aba: a.aba, ic: MODULOS[a.rota].icone, tipo: "Ação" }));
+  itensBusca = [...paginas, ...acoes];
+}
+function pintarBusca() {
+  const q = norm($("bsq").value).split(/\s+/).filter(Boolean);
+  const vis = itensBusca.filter((i) => q.every((p) => norm(i.t).includes(p)));
+  sel = Math.min(sel, Math.max(vis.length - 1, 0));
+  $("bsl").innerHTML = vis.length
+    ? vis.map((i, n) => `<li role="option" id="bs${n}" aria-selected="${n === sel}" data-n="${itensBusca.indexOf(i)}">${icone(i.ic, 20)}<span>${esc(i.t)}</span><small>${i.tipo}</small></li>`).join("")
+    : `<li class="bs-vazio" style="cursor:default">Nada encontrado para "${esc($("bsq").value)}".</li>`;
+  $("bsq").setAttribute("aria-activedescendant", vis.length ? "bs" + sel : "");
+  $("bsl").querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  return vis;
+}
+function irPara(i) {
+  $("busca").close();
+  if (i.aba) { try { sessionStorage.setItem("alt_aba", `${i.rota}:${i.aba}`); } catch (e) { /* sem storage */ } }
+  if (location.hash === `#/${i.rota}`) rotear(true); else location.hash = `#/${i.rota}`;
+}
+function abrirBusca() {
+  if (!perfil) return;
+  menu(false);
+  montarItensBusca(); sel = 0;
+  $("bsq").value = "";
+  pintarBusca();
+  $("busca").showModal();
+  $("bsq").focus();
+}
+function iniciarBusca() {
+  $("buscar").addEventListener("click", abrirBusca);
+  $("bsq").addEventListener("input", () => { sel = 0; pintarBusca(); });
+  $("bsq").addEventListener("keydown", (e) => {
+    const vis = [...$("bsl").querySelectorAll("[data-n]")];
+    if (e.key === "ArrowDown") { e.preventDefault(); sel = Math.min(sel + 1, vis.length - 1); pintarBusca(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); sel = Math.max(sel - 1, 0); pintarBusca(); }
+    else if (e.key === "Enter" && vis[sel]) { e.preventDefault(); irPara(itensBusca[+vis[sel].dataset.n]); }
+  });
+  $("bsl").addEventListener("click", (e) => { const li = e.target.closest("[data-n]"); if (li) irPara(itensBusca[+li.dataset.n]); });
+  $("busca").addEventListener("click", (e) => { if (e.target === $("busca")) $("busca").close(); });   // clicar fora fecha
 }
 
 // No celular, tabelas viram cartões. Aqui cada célula recebe o nome da sua coluna
@@ -144,10 +233,29 @@ function rotularTabelas() {
     });
   });
 }
+// campos de busca e filtros sem rótulo visível ganham um nome para leitores de tela
+function rotularCampos() {
+  document.querySelectorAll("#conteudo :is(input,select,textarea):not([type=hidden]):not([type=checkbox]):not([type=radio]):not([aria-label]):not([aria-labelledby])").forEach((e) => {
+    if (e.closest("label") || e.labels?.length) return;
+    const t = (e.placeholder || e.options?.[0]?.textContent || e.name || "").trim();
+    if (t) e.setAttribute("aria-label", t);
+  });
+}
+// a aba escolhida sempre aparece inteira na faixa de abas (que rola de lado no celular)
+let abaVista = "";
+function mostrarAbaAtiva() {
+  const barra = document.getElementById("abas"), on = barra?.querySelector(".on");
+  if (!on) { abaVista = ""; return; }
+  const chave = on.textContent;
+  if (chave === abaVista) return;
+  abaVista = chave;
+  const reduz = window.matchMedia("(prefers-reduced-motion:reduce)").matches;
+  barra.scrollTo({ left: on.offsetLeft - (barra.clientWidth - on.offsetWidth) / 2, behavior: reduz ? "auto" : "smooth" });
+}
 function observarTabelas() {
   let quadro = 0;
   new MutationObserver(() => {
     cancelAnimationFrame(quadro);
-    quadro = requestAnimationFrame(rotularTabelas);
+    quadro = requestAnimationFrame(() => { rotularTabelas(); rotularCampos(); mostrarAbaAtiva(); });
   }).observe($("conteudo"), { childList: true, subtree: true });
 }

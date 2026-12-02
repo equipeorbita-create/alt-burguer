@@ -1,3 +1,4 @@
+import { icone } from "../core/icones.js";
 import { db } from "../firebase.js";
 import { esc, PAPEIS, hojeISO, fmtDia, brl, toast } from "../util.js";
 import { resumo } from "../core/financas.js";
@@ -169,16 +170,15 @@ export async function render(el, { perfil }) {
   };
 
   // ---- tela ----
-  el.innerHTML = `<div id="raiz"><div class="card mb-4 flex flex-wrap items-center gap-3"><div class="flex-1"><h2 class="h2">Olá, ${esc(perfil.nome.split(" ")[0])}!</h2>
-      <p class="text-ink/70 mt-1">Você entrou como <b>${esc(PAPEIS[perfil.papel] || perfil.papel)}</b>.</p></div><button class="btn-alt" data-pers="abrir">Personalizar</button></div>
+  el.innerHTML = `<div id="raiz"><div class="hero"><p class="flex-1 quem">Olá, <b>${esc(perfil.nome.split(" ")[0])}</b>! <span class="text-ink/70">Você entrou como ${esc(PAPEIS[perfil.papel] || perfil.papel)}.</span></p><button class="btn-alt" data-pers="abrir">Personalizar tela</button></div>
     <div id="avisos"></div><div id="atalhos"></div><div id="blocos"></div>
     <dialog id="dPers"><div id="persCorpo" style="min-width:min(92vw,34rem)"></div></dialog></div>`;
   const raiz = el.querySelector("#raiz"), dPers = raiz.querySelector("#dPers");
 
   function pintarAtalhos() {
     raiz.querySelector("#atalhos").innerHTML = cfg.atalhos.length ? `<div class="grid gap-3 grid-cols-2 md:grid-cols-3 lg:grid-cols-4 mb-5">${cfg.atalhos.map((k) => { const a = ATALHOS[k];
-      return `<a class="card block" href="#/${a.rota}" data-go="${a.rota}:${a.aba || ""}" style="border-left:8px solid var(--orange);min-height:96px"><div class="h2" style="line-height:1.15">${esc(a.nome)}</div><div class="text-xs text-ink/70 mt-1">${esc(a.dica)}</div></a>`; }).join("")}</div>`
-      : '<div class="card mb-5 text-ink/70">Nenhum atalho escolhido. Toque em Personalizar.</div>';
+      return `<a class="card atalho" href="#/${a.rota}" data-go="${a.rota}:${a.aba || ""}"><span class="ic">${icone(k === "ponto" ? "equipe" : a.rota, 22)}</span><span><span class="h2 block">${esc(a.nome)}</span><span class="block text-sm text-ink/70 mt-1">${esc(a.dica)}</span></span></a>`; }).join("")}</div>`
+      : '<div class="card mb-5 text-ink/70">Nenhum atalho escolhido. Toque em "Personalizar tela".</div>';
   }
   async function pintarBlocos() {
     const alvo = raiz.querySelector("#blocos"); alvo.innerHTML = cfg.blocos.length ? '<p class="text-ink/70">Carregando…</p>' : "";

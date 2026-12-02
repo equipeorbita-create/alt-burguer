@@ -14,34 +14,55 @@
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
+<a class="skip" href="#conteudo">Ir para o conteúdo</a>
+
 <header id="topbar">
-  <svg class="logo " viewBox="0 0 200 146" role="img" aria-label="ALT BURGUER" fill="currentColor" font-family="Anton, Impact, 'Arial Narrow', sans-serif">
+  <div class="tb-esq">
+    <svg class="logo tb-logo" viewBox="0 0 200 146" role="img" aria-label="ALT BURGUER" fill="currentColor" font-family="Anton, Impact, 'Arial Narrow', sans-serif">
   <text x="0" y="84" font-size="104" textLength="200" lengthAdjust="spacingAndGlyphs">ALT</text>
   <text x="0" y="140" font-size="58" textLength="200" lengthAdjust="spacingAndGlyphs">BURGUER</text>
 </svg>
-  <button id="abrir" class="avatar" aria-label="Abrir menu"><span id="inicial">A</span></button>
+    <span id="tbTitulo"></span>
+    <nav id="crumb" aria-label="Você está em"></nav>
+  </div>
+  <div class="tb-dir">
+    <button id="buscar" type="button" class="busca-btn" aria-label="Buscar páginas e ações" aria-keyshortcuts="Control+K Meta+K"></button>
+    <button id="abrir" type="button" class="avatar" aria-label="Abrir menu"><span id="inicial">A</span></button>
+  </div>
 </header>
 
 <aside id="lateral" aria-label="Menu principal">
-  <svg class="logo marca" viewBox="0 0 200 146" role="img" aria-label="ALT BURGUER" fill="currentColor" font-family="Anton, Impact, 'Arial Narrow', sans-serif">
+  <div class="l-topo">
+    <svg class="logo marca" viewBox="0 0 200 146" role="img" aria-label="ALT BURGUER" fill="currentColor" font-family="Anton, Impact, 'Arial Narrow', sans-serif">
   <text x="0" y="84" font-size="104" textLength="200" lengthAdjust="spacingAndGlyphs">ALT</text>
   <text x="0" y="140" font-size="58" textLength="200" lengthAdjust="spacingAndGlyphs">BURGUER</text>
 </svg>
-  <nav id="menu"></nav>
-  <div id="quem"></div>
-  <button id="sair" type="button">Sair</button>
+    <button id="recolher" type="button" aria-label="Recolher menu" aria-expanded="true"></button>
+    <button id="fechar" type="button" aria-label="Fechar menu"></button>
+  </div>
+  <nav id="menu" aria-label="Páginas"></nav>
+  <div class="l-pe">
+    <div id="quem"></div>
+    <button id="sair" type="button" aria-label="Sair" title="Sair"></button>
+  </div>
 </aside>
 <div id="scrim"></div>
 
 <div class="shell">
   <div class="wrap">
-    <h2 id="titulo"></h2>
-    <main id="conteudo"></main>
+    <div id="cab"><h1 id="titulo" tabindex="-1"></h1><p id="sub"></p></div>
+    <main id="conteudo" tabindex="-1"></main>
   </div>
 </div>
 
 <nav id="bottom" aria-label="Navegação rápida"></nav>
-<div id="toast" class="hidden" role="status"></div>
+<dialog id="busca" aria-label="Buscar páginas e ações">
+  <div class="bs-cx">
+    <input id="bsq" class="input" type="text" enterkeyhint="go" placeholder="Para onde você quer ir?" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="bsl" aria-autocomplete="list" aria-label="Buscar páginas e ações">
+    <ul id="bsl" role="listbox" aria-label="Resultados"></ul>
+  </div>
+</dialog>
+<div id="toast" class="hidden" role="status" aria-live="polite"></div>
 
 <script type="module" src="js/app.js"></script>
 </body>
