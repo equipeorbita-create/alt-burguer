@@ -25,6 +25,8 @@ async function criarLogin(email, senha) {
   }
 }
 
+const DOMINIO_EMAIL = "grupoaltfood.com";
+
 const MSG_EXCLUIR = {
   so_socios: "Só os sócios podem excluir usuários.",
   proprio: "Você não pode excluir a si mesmo.",
@@ -49,20 +51,27 @@ export async function render(el, { perfil }) {
   let lista = [];
 
   el.innerHTML = `
-    <div class="grid gap-4 lg:grid-cols-3">
-      <form id="novo" class="card space-y-4 lg:col-span-1 self-start">
-        <h2 class="h2">Novo usuário</h2>
-        <label>Nome<input name="nome" required class="input"></label>
-        <label>E-mail<input name="email" type="email" required class="input"></label>
-        <label>Senha temporária<input name="senha" type="text" minlength="6" required class="input"></label>
+    <form id="novo" class="card mb-4">
+      <h2 class="h2 mb-3">Novo usuário</h2>
+      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1.6fr_1fr_1fr]">
+        <label>Nome<input name="nome" required class="input" autocomplete="off"></label>
+        <label>E-mail
+          <span class="flex items-stretch" style="margin-top:6px">
+            <input name="prefixo" required class="input" style="margin:0;border-radius:10px 0 0 10px;min-width:0;flex:1 1 0;width:auto" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Começo do e-mail">
+            <span class="flex items-center px-3 text-sm font-semibold" style="background:var(--surface-2);border:1px solid var(--line-strong);border-left:0;border-radius:0 10px 10px 0;white-space:nowrap">@${DOMINIO_EMAIL}</span>
+          </span>
+        </label>
+        <label>Senha temporária<input name="senha" type="text" minlength="6" required class="input" autocomplete="off"></label>
         <label>Perfil<select name="papel" class="input">${opcoes("funcionario")}</select></label>
-        <button class="btn w-full">Criar usuário</button>
-        <p class="text-xs text-ink/70">Passe a senha à pessoa por um canal seguro. Ela pode trocar depois pelo link "Esqueci minha senha" na tela de login.</p>
-      </form>
-      <div class="card lg:col-span-2 overflow-x-auto">
-        <h2 class="h2 mb-2">Equipe</h2>
-        <div id="lista">Carregando…</div>
       </div>
+      <div class="flex flex-wrap items-center gap-3 mt-4">
+        <button class="btn">Criar usuário</button>
+        <p class="text-xs text-ink/70 flex-1" style="min-width:14rem">Digite só o começo do e-mail (ex.: <b>maria</b> vira maria@${DOMINIO_EMAIL}). Passe a senha por um canal seguro; a pessoa pode trocar pelo "Esqueci minha senha" no login.</p>
+      </div>
+    </form>
+    <div class="card overflow-x-auto">
+      <h2 class="h2 mb-2">Equipe</h2>
+      <div id="lista">Carregando…</div>
     </div>`;
 
   async function carregar() {
@@ -82,7 +91,7 @@ export async function render(el, { perfil }) {
             <td><select class="input" style="margin:0;padding:8px 38px 8px 10px;min-width:9.5rem" data-act="papel" data-id="${u.id}" ${eu ? "disabled" : ""}>${opcoes(u.papel)}</select></td>
             <td><span class="tag ${u.ativo ? "ok" : "bad"}">${u.ativo ? "Ativo" : "Desativado"}</span></td>
             <td class="text-ink/70">${fmtData(u.criadoEm)}</td>
-            <td><div class="flex flex-wrap gap-2" style="min-width:13rem">
+            <td><div class="flex flex-wrap gap-2" style="min-width:22rem">
               <button class="btn-alt" data-act="toggle" data-id="${u.id}" ${eu ? "disabled" : ""}>${u.ativo ? "Desativar" : "Reativar"}</button>
               <button class="btn-alt" data-act="reset" data-id="${u.id}">Redefinir senha</button>
               <button class="btn-danger" data-act="excluir" data-id="${u.id}" ${eu || u.papel === "admin" ? "disabled" : ""} title="${u.papel === "admin" ? "Sócio não pode ser excluído" : "Excluir usuário"}">Excluir</button>
@@ -96,11 +105,13 @@ export async function render(el, { perfil }) {
     e.preventDefault();
     const f = e.target, btn = f.querySelector("button");
     const d = Object.fromEntries(new FormData(f));
+    d.email = `${d.prefixo.trim().split("@")[0].toLowerCase()}@${DOMINIO_EMAIL}`;   // aceita colar o e-mail inteiro: só vale o começo
+    if (!/^[a-z0-9._-]+$/.test(d.email.split("@")[0])) { toast("Use só letras, números, ponto, hífen ou _ no começo do e-mail."); return; }
     btn.disabled = true;
     try {
-      const uid = await criarLogin(d.email.trim(), d.senha);
+      const uid = await criarLogin(d.email, d.senha);
       await setDoc(doc(db, "usuarios", uid), {
-        nome: d.nome.trim(), email: d.email.trim(), papel: d.papel, ativo: true, criadoEm: serverTimestamp()
+        nome: d.nome.trim(), email: d.email, papel: d.papel, ativo: true, criadoEm: serverTimestamp()
       });
       await auditar(perfil, "usuario_criado", `${d.nome.trim()} (${d.papel})`);
       f.reset();
