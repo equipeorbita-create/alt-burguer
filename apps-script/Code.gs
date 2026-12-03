@@ -3,8 +3,8 @@
  * Cole este código em script.google.com (veja o passo a passo no guia ATUALIZAR-FASE8).
  * As fotos são guardadas no Drive de quem publicar este script, em "ALT BURGUER - Fotos".
  */
-const API_KEY = 'AIzaSyBs_UzH4e9Ffg4MLiQkaMjbdT12bcFnrg4';      // a mesma de js/firebase-config.js
-const PROJECT_ID = 'alt-burguer'; // o mesmo de js/firebase-config.js
+const API_KEY = 'COLE_AQUI_A_apiKey_DO_FIREBASE';      // a mesma de js/firebase-config.js
+const PROJECT_ID = 'COLE_AQUI_O_projectId_DO_FIREBASE'; // o mesmo de js/firebase-config.js
 const PASTA_RAIZ = 'ALT BURGUER - Fotos';
 const MAX_BYTES = 8 * 1024 * 1024;
 // Fase 11A: leitura de nota fiscal com IA (Google Gemini, plano gratuito). A chave NÃO fica aqui: veja o guia (Propriedades do script > GEMINI_KEY).
@@ -19,6 +19,7 @@ function doPost(e) {
       if (usr.papel !== 'admin') return saida({ ok: false, erro: 'so_socios' });
       return saida(d.acao === 'backup' ? fazerBackup() : { ok: true, arquivos: listarBackups().slice(0, 30) });
     }
+    if (d.acao === 'excluir_usuario') return saida(usr.papel === 'admin' ? excluirUsuario(d, usr) : { ok: false, erro: 'so_socios' });
     if (d.acao === 'perguntar') return saida(podeAssistente(usr, d.token) ? perguntar(d) : { ok: false, erro: 'nao_liberado' });
     if (d.acao === 'ler_nota') return saida(usr.papel === 'admin' ? lerNota(d) : { ok: false, erro: 'so_socios' });
     const bytes = Utilities.base64Decode(d.dados || '');
@@ -44,7 +45,7 @@ function usuarioDe(token) {
     { headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true });
   if (f.getResponseCode() !== 200) return null;
   const campos = JSON.parse(f.getContentText()).fields || {};
-  return { ativo: !!(campos.ativo && campos.ativo.booleanValue === true), papel: campos.papel ? campos.papel.stringValue : '' };
+  return { uid: u.localId, ativo: !!(campos.ativo && campos.ativo.booleanValue === true), papel: campos.papel ? campos.papel.stringValue : '' };
 }
 
 // ---------- Fase 11B: assistente de IA ----------
@@ -126,3 +127,31 @@ function autorizar() {
   UrlFetchApp.fetch('https://www.google.com');
 }
 
+// ---------- Fase 17B: excluir usuário (só sócios) ----------
+// Apaga o login (Firebase Authentication) e o cadastro, o rosto e as preferências da pessoa.
+// NÃO apaga quem tem registros de ponto (precisam ser guardados): nesses casos use "Desativar".
+// Precisa do papel "Administrador do Firebase Authentication" na conta de serviço (veja ATUALIZAR-FASE17B).
+function excluirUsuario(d, eu) {
+  const uid = String(d.uid || '');
+  if (!/^[A-Za-z0-9]{10,40}$/.test(uid)) return { ok: false, erro: 'uid_invalido' };
+  if (uid === eu.uid) return { ok: false, erro: 'proprio' };
+  const token = tokenServico('https://www.googleapis.com/auth/cloud-platform');
+  const fs = 'https://firestore.googleapis.com/v1/projects/' + PROJECT_ID + '/databases/(default)/documents';
+  const cab = { Authorization: 'Bearer ' + token };
+  const alvo = UrlFetchApp.fetch(fs + '/usuarios/' + uid, { headers: cab, muteHttpExceptions: true });
+  if (alvo.getResponseCode() === 200) {
+    const c = JSON.parse(alvo.getContentText()).fields || {};
+    if (c.papel && c.papel.stringValue === 'admin') return { ok: false, erro: 'e_socio' };
+  }
+  const q = UrlFetchApp.fetch(fs + '/ponto/' + uid + ':runQuery', { method: 'post', contentType: 'application/json', headers: cab, muteHttpExceptions: true,
+    payload: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'registros' }], limit: 1 } }) });
+  if (q.getResponseCode() !== 200) return { ok: false, erro: 'ponto_' + q.getResponseCode() };
+  if (JSON.parse(q.getContentText()).some(function (l) { return l.document; })) return { ok: false, erro: 'tem_ponto' };
+  const a = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/projects/' + PROJECT_ID + '/accounts:delete',
+    { method: 'post', contentType: 'application/json', headers: cab, muteHttpExceptions: true, payload: JSON.stringify({ localId: uid }) });
+  if (a.getResponseCode() !== 200 && a.getContentText().indexOf('USER_NOT_FOUND') < 0) return { ok: false, erro: 'auth_' + a.getResponseCode() };
+  ['usuarios', 'biometria', 'preferencias'].forEach(function (col) {
+    UrlFetchApp.fetch(fs + '/' + col + '/' + uid, { method: 'delete', headers: cab, muteHttpExceptions: true });
+  });
+  return { ok: true };
+}
