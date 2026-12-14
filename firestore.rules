@@ -422,8 +422,19 @@ service cloud.firestore {
     // Ponto: cada pessoa registra o PRÓPRIO ponto, sempre com a hora do servidor (não dá para adulterar pelo celular).
     // Ninguém edita nem apaga registros. Esquecimentos entram por ajuste aprovado por outra pessoa.
     match /ponto/{uid}/registros/{id} {
-      allow read: if ativo() && (request.auth.uid == uid || ehOperacional());
-      allow create: if ativo()
+      allow read: if (ativo() && (request.auth.uid == uid || ehOperacional())) || ehQuiosque();
+      // Tablet: depois de reconhecer o rosto (conferido no próprio tablet), a conta do tablet grava o ponto da pessoa. Só para quem tem modelo de rosto cadastrado e está ativo.
+      allow create: if ( ehQuiosque()
+          && request.resource.data.tipo in ['entrada', 'intervalo_inicio', 'intervalo_fim', 'saida']
+          && request.resource.data.origem == 'quiosque'
+          && request.resource.data.metodo == 'facial'
+          && request.resource.data.em == request.time
+          && request.resource.data.por == uid
+          && request.resource.data.quiosque == request.auth.uid
+          && exists(/databases/$(database)/documents/biometria/$(uid))
+          && get(/databases/$(database)/documents/usuarios/$(uid)).data.ativo == true
+          && get(/databases/$(database)/documents/usuarios/$(uid)).data.papel in ['funcionario', 'gerente'] )
+        || ativo()
         && request.resource.data.tipo in ['entrada', 'intervalo_inicio', 'intervalo_fim', 'saida']
         && (
           ( request.auth.uid == uid
@@ -431,7 +442,7 @@ service cloud.firestore {
             && ( request.resource.data.origem == 'quiosque'
                  || ( request.resource.data.origem == 'ponto' && permiteCelular() ) ) )
           ||
-          ( ehOperacional()
+          ( ehAdmin()
             && request.resource.data.origem == 'ajuste'
             && request.resource.data.ajusteId is string
             && id == 'aj_' + request.resource.data.ajusteId
@@ -458,7 +469,7 @@ service cloud.firestore {
         && request.resource.data.justificativa.size() >= 3
         && request.resource.data.justificativa.size() <= 200;
       // quem aprova nunca é o próprio solicitante; aprovar exige lançar o registro junto
-      allow update: if ehOperacional()
+      allow update: if ehAdmin()
         && resource.data.status == 'pendente'
         && resource.data.uid != request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decididoPor', 'decididoPorNome', 'decididoEm'])
@@ -467,6 +478,24 @@ service cloud.firestore {
              || ( request.resource.data.status == 'aprovado'
                   && existsAfter(registroPath(resource.data.uid, 'aj_' + id)) ) );
       allow delete: if false;
+    }
+
+    // Fase 10C: edições de horário. SÓ sócios criam; o registro original nunca muda. Edição não se altera nem se apaga (guarda 5 anos).
+    match /ponto_edicoes/{id} {
+      allow read: if ativo() && (resource.data.uid == request.auth.uid || ehOperacional());
+      allow create: if ehAdmin()
+        && request.resource.data.uid is string
+        && request.resource.data.acao in ['alterar', 'anular', 'incluir']
+        && request.resource.data.motivo is string
+        && request.resource.data.motivo.size() >= 5 && request.resource.data.motivo.size() <= 200
+        && request.resource.data.porUid == request.auth.uid
+        && request.resource.data.em == request.time
+        && ( request.resource.data.acao == 'anular'
+             || ( request.resource.data.emNovo is timestamp
+                  && request.resource.data.emNovo <= request.time
+                  && request.resource.data.tipo in ['entrada', 'intervalo_inicio', 'intervalo_fim', 'saida'] ) )
+        && ( request.resource.data.acao == 'incluir' || request.resource.data.registroId is string );
+      allow update, delete: if false;
     }
 
     // ---------- Fase 8: recebimento, contagem, rotinas e prejuízos ----------
@@ -590,8 +619,26 @@ service cloud.firestore {
     // ---------- Fase 10B: biometria facial (dado sensível) ----------
     // O modelo do rosto (128 números, não é foto) só pode ser lido e gravado pela PRÓPRIA pessoa; nem os sócios leem.
     // Sócios só podem apagá-lo (redefinir). O aceite do termo fica registrado com a hora do servidor.
+    // Fase 15: folgas, atestados, férias e dias extras (só sócios lançam; um por pessoa por dia)
+    match /folgas/{id} {
+      allow read: if ativo() && (resource.data.uid == request.auth.uid || ehOperacional());
+      allow create, update: if ehAdmin()
+        && request.resource.data.uid is string && request.resource.data.data is string && request.resource.data.data.size() == 10
+        && request.resource.data.tipo in ['folga', 'atestado', 'ferias', 'extra']
+        && id == request.resource.data.uid + '_' + request.resource.data.data;
+      allow delete: if ehAdmin();
+    }
+
+    // Fase 14: a escolha de atalhos e blocos da tela inicial é de cada pessoa
+    match /preferencias/{uid} {
+      allow read, write: if ativo() && request.auth.uid == uid
+        && (request.method == 'delete' || (request.resource.data.keys().hasOnly(['atalhos', 'blocos'])
+            && request.resource.data.atalhos is list && request.resource.data.atalhos.size() <= 30
+            && request.resource.data.blocos is list && request.resource.data.blocos.size() <= 30));
+    }
+
     match /biometria/{uid} {
-      allow read: if ativo() && request.auth.uid == uid;
+      allow read: if (ativo() && request.auth.uid == uid) || ehQuiosque();   // o tablet lê o modelo para reconhecer o rosto antes da senha
       allow create, update: if ativo() && request.auth.uid == uid
         && request.resource.data.descritor is list && request.resource.data.descritor.size() == 128;
       allow delete: if ehAdmin();

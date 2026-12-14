@@ -1,0 +1,240 @@
+[
+ {
+  "vp": "desktop",
+  "m": "inicio",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "desktop",
+  "m": "rotinas",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "desktop",
+  "m": "portal",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "desktop",
+  "m": "tarefas",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "desktop",
+  "m": "estoque",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "desktop",
+  "m": "cardapio",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "desktop",
+  "m": "equipe",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "desktop",
+  "m": "caixa",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "desktop",
+  "m": "contas",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "desktop",
+  "m": "financeiro",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "desktop",
+  "m": "societario",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "desktop",
+  "m": "fornecedores",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "desktop",
+  "m": "patrimonio",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "desktop",
+  "m": "relatorios",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "desktop",
+  "m": "assistente",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "desktop",
+  "m": "backup",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "desktop",
+  "m": "usuarios",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "mobile",
+  "m": "inicio",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "mobile",
+  "m": "rotinas",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "mobile",
+  "m": "portal",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "mobile",
+  "m": "tarefas",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "mobile",
+  "m": "estoque",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "mobile",
+  "m": "cardapio",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "mobile",
+  "m": "equipe",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "mobile",
+  "m": "caixa",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "mobile",
+  "m": "contas",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "mobile",
+  "m": "financeiro",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "mobile",
+  "m": "societario",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "mobile",
+  "m": "fornecedores",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "mobile",
+  "m": "patrimonio",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "mobile",
+  "m": "relatorios",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "mobile",
+  "m": "assistente",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "mobile",
+  "m": "backup",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ },
+ {
+  "vp": "mobile",
+  "m": "usuarios",
+  "hscroll": false,
+  "bad": [],
+  "erros": []
+ }
+]
