@@ -42,7 +42,7 @@ Próximas (fases menores):
 
 ## Fase 17 (preparada): domínio próprio
 - Hospedagem planejada: Hostinger (plano Unlimited), subdomínio sistema.grupoaltfood.com (SSL já ativo). Domínio raiz reservado para futuro site público (sem página por enquanto).
-- Arquivo `.htaccess` na raiz (HTTPS, cache, cabeçalhos, bloqueia /docs e /apps-script). Guia ATUALIZAR-FASE17.md (Git do hPanel ou upload manual). Firebase: autorizar o domínio novo.
+- Arquivo `.htaccess` na raiz (HTTPS, cache, cabeçalhos, bloqueia /docs e /apps-script). Guia atual: docs/guias/ATUALIZAR-ATUAL.md. Firebase: autorizar o domínio novo.
 - Sem manifest.webmanifest hoje (não é instalável como app); o PDF de funcionalidades que diz "instalável" está impreciso.
 
 ## Fase 17B (feita): excluir usuários
